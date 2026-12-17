@@ -63,6 +63,9 @@ if grep -R -n "fetch(" "$ROOT/memorial-web/src/scene"; then
   exit 1
 fi
 
+printf '==> 检查壁龛锚点覆盖默认单层容量\n'
+(cd "$ROOT/memorial-web" && node --experimental-strip-types scripts/check-niche-layout.ts)
+
 printf '==> 前端构建\n'
 (cd "$ROOT/memorial-web" && npm run build)
 
