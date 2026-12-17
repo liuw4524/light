@@ -71,8 +71,7 @@ printf '==> 后端测试\n'
 
 printf '==> 启动 API 并检查跨域响应头\n'
 (
-  cd "$ROOT/memorial-api" || exit 1
-  exec php artisan serve --host=127.0.0.1 --port=8000
+  exec "$ROOT/scripts/serve-api.sh" 127.0.0.1 8000
 ) >/tmp/memorial-api-smoke.log 2>&1 &
 API_PID="$!"
 

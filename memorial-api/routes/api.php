@@ -1,12 +1,28 @@
 <?php
 
 use App\Http\Controllers\Api\HealthController;
+use App\Http\Controllers\Api\MemorialController;
+use App\Http\Controllers\Api\MemorialPhotoController;
+use App\Http\Controllers\Api\WallController;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/health', HealthController::class);
 
+Route::post('/memorials', [MemorialController::class, 'store']);
+Route::get('/memorials/{memorial}', [MemorialController::class, 'show']);
+Route::match(['put', 'patch'], '/memorials/{memorial}', [MemorialController::class, 'update']);
+Route::delete('/memorials/{memorial}', [MemorialController::class, 'destroy']);
+
+Route::post('/memorials/{memorial}/photo', [MemorialPhotoController::class, 'store']);
+Route::get('/memorials/{memorial}/photo', [MemorialPhotoController::class, 'show'])
+    ->name('memorials.photo');
+
+Route::get('/wall', [WallController::class, 'index']);
+
 /*
- * 扩展点（M5 再实现，首期不注册这些路由）：
+ * 扩展点（更后面的里程碑再实现，这里不注册路由）：
+ * - 祭奠：点烛、献花、留言（M3）
+ * - 长明灯模拟开关（M4）。eternal 只是纪念上的标记，没有到期清除。
  * - POST /api/auth/wechat
  *   微信登录。用临时 code 换会话，再把免登录建档时的编辑密钥合并到账号。
  * - 小程序跳转
