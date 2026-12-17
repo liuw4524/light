@@ -25,7 +25,8 @@ export class HallScene {
     this.renderer = new THREE.WebGLRenderer({ antialias: true })
     this.renderer.outputColorSpace = THREE.SRGBColorSpace
     this.renderer.shadowMap.enabled = true
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap
+    // r187 起 PCFShadowMap 本身已是软阴影。PCFSoftShadowMap 已移除，继续赋值只会在控制台报警。
+    this.renderer.shadowMap.type = THREE.PCFShadowMap
     container.appendChild(this.renderer.domElement)
 
     const ambient = new THREE.AmbientLight(0xd5e2f2, 0.45)

@@ -60,6 +60,21 @@ return [
             'report' => false,
         ],
 
+        // 腾讯云 COS 或其他 S3 兼容存储。使用前安装 league/flysystem-aws-s3-v3，
+        // 并把 MEMORIAL_PHOTO_DISK 设为 cos。
+        'cos' => [
+            'driver' => 's3',
+            'key' => env('COS_ACCESS_KEY_ID'),
+            'secret' => env('COS_SECRET_ACCESS_KEY'),
+            'region' => env('COS_REGION', 'ap-guangzhou'),
+            'bucket' => env('COS_BUCKET'),
+            'url' => env('COS_URL'),
+            'endpoint' => env('COS_ENDPOINT'),
+            'use_path_style_endpoint' => env('COS_USE_PATH_STYLE_ENDPOINT', false),
+            'throw' => false,
+            'report' => false,
+        ],
+
     ],
 
     /*

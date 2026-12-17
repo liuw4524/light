@@ -10,7 +10,7 @@
 
 1. **首期只做 M0–M4。** 1F 大厅、纪念壁龛、宠物详情 3D 展示柜、免登录建档 / 点烛 / 献花 / 留言、长明灯模拟开关。真实微信支付（T15）后置。微信登录和小程序跳转只留扩展点，见 `memorial-api/routes/api.php`。
 2. **纯中文。** 不引入 i18n 或自动翻译。
-3. **动态楼层。** 从 1F 起步，满层后再开 2F。单层容量可配置，默认 2068；开发/测试可调小来验证自动开层。M0 不建楼层表，容量配置从 M1 的接口开始读取。
+3. **动态楼层。** 从 1F 起步，当前层满了再开下一层。单层容量由 `FLOOR_CAPACITY` 决定，默认 2068。开发或验收时把它改小（例如 3），连续创建纪念就能看到新层。
 4. **版权边界。** 不复制 Light a Paw 的模型、贴图和文案。三个 CC-BY 3.0 模型（Bear / antoine1germ，Yarn Ball v2 与 Toy Mouse / sirkitree，经由 Poly Pizza）必须出现在后续的关于/致谢页。清单见 `memorial-web/public/models/CREDITS.md`。
 5. **永久。** 核心纪念页和已产生的蜡烛、留言，停付也不删除。
 6. **前后端解耦。** `memorial-web/src/scene/` 不直接发请求，统一走 `src/api/`。后端按里程碑建表，不提前加业务表。
@@ -27,7 +27,7 @@ memorial-web/                 Vite + TypeScript + Three.js
   src/state/                  M1 起存放楼层、选中纪念、访客身份
   public/models/              35 个自包含 glb 与 CREDITS.md
 memorial-api/                 Laravel API（PHP 8.3，本地默认 SQLite）
-  routes/api.php              GET /api/health，以及登录/小程序扩展说明
+  routes/api.php              健康检查、纪念建档、照片、按层墙列表
 ```
 
 ## 环境
@@ -64,8 +64,8 @@ memorial-api/                 Laravel API（PHP 8.3，本地默认 SQLite）
 
 | 阶段 | 内容 | 本仓库状态 |
 | --- | --- | --- |
-| M0 | Monorepo、Three.js 空大厅、`GET /api/health`、CORS、素材就位 | 当前 |
-| M1 | 纪念建档 API、照片、按层壁龛列表；满层动态开下一层 | 未做 |
+| M0 | Monorepo、Three.js 空大厅、`GET /api/health`、CORS、素材就位 | 已完成 |
+| M1 | 纪念建档 API、照片、按层壁龛列表；满层动态开下一层 | 当前 |
 | M2 | 可走的大厅壳、壁龛墙、点击行走与点选 | 未做 |
 | M3 | 点烛、献花、留言，以及免登录建档闭环 | 未做 |
 | M4 | 详情 3D 展示柜；长明灯模拟开关，停付不撤 | 未做 |
