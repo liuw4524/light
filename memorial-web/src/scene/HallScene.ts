@@ -183,7 +183,6 @@ export class HallScene {
     moon.castShadow = true
     moon.shadow.mapSize.set(2048, 2048)
     moon.shadow.bias = -0.0004
-    moon.shadow.radius = 2
     const shadowCamera = moon.shadow.camera
     if (shadowCamera instanceof THREE.OrthographicCamera) {
       shadowCamera.near = 0.5
@@ -198,27 +197,35 @@ export class HallScene {
     this.scene.add(moon)
     this.scene.add(moon.target)
 
-    const treeLight = new THREE.PointLight(0xffb36a, 14, 18, 2)
-    treeLight.position.set(layout.plaza.x, 2.8, layout.plaza.z)
+    const treeLight = new THREE.PointLight(0xffb36a, 11, 10, 2)
+    treeLight.position.set(layout.plaza.x, 2.4, layout.plaza.z)
     this.scene.add(treeLight)
+    const treeTop = new THREE.PointLight(0xffe1a8, 4, 5, 2)
+    treeTop.position.set(layout.plaza.x, 3.7, layout.plaza.z)
+    this.scene.add(treeTop)
 
     for (const lamp of lampPosts(layout)) {
-      const light = new THREE.PointLight(0xffc27a, 6.5, 9, 2)
+      const light = new THREE.PointLight(0xffc27a, 8, 11, 2)
       light.position.set(lamp.x, 2.25, lamp.z)
       this.scene.add(light)
     }
 
-    const wall = layout.walls[0]
-    const washZ = wall ? wall.z + layout.wallThickness / 2 + 2.1 : layout.plaza.z
+    const facadeZ = layout.plaza.z - layout.plaza.radius - 1.4
     for (const side of [-1, 1]) {
-      const wash = new THREE.PointLight(0xffc99a, 5.5, 9, 2)
-      wash.position.set(side * 4.4, 2.15, washZ)
+      const wash = new THREE.PointLight(0xffc99a, 7, 12, 2)
+      wash.position.set(side * 4.6, 2.3, facadeZ)
       this.scene.add(wash)
     }
 
-    const entry = new THREE.PointLight(0xffc9a2, 9, 14, 2)
-    entry.position.set(0, 2.2, layout.spawn.z + 2.8)
+    const entry = new THREE.PointLight(0xffc48a, 18, 22, 2)
+    entry.position.set(0, 2.5, layout.spawn.z + 1.2)
     this.scene.add(entry)
+    const apron = new THREE.PointLight(0xffb56a, 12, 16, 2)
+    apron.position.set(0, 1.7, (layout.plaza.z + layout.spawn.z) / 2)
+    this.scene.add(apron)
+    const northYard = new THREE.PointLight(0xffc99a, 9, 16, 2)
+    northYard.position.set(0, 2.8, -1.2)
+    this.scene.add(northYard)
   }
 
   private addSky(): void {

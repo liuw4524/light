@@ -7,8 +7,11 @@ assert.equal(layout.capacity, 2068)
 assert.equal(layout.anchors.length, 2068)
 assert.ok(layout.anchors.length >= 24)
 assert.notEqual(layout.anchors.length, 24)
+assert.equal(layout.walls.length, 0)
+assert.ok(layout.houses.length >= 5)
 
 const indexes = new Set<string>()
+let minGap = Infinity
 for (const anchor of layout.anchors) {
   assert.equal(anchor.index, layout.anchors.indexOf(anchor))
   assert.ok(Number.isFinite(anchor.position.x))
@@ -25,14 +28,30 @@ for (const anchor of layout.anchors) {
   indexes.add(key)
 }
 
+for (let index = 0; index < layout.anchors.length; index += 1) {
+  const anchor = layout.anchors[index]
+  if (!anchor) {
+    continue
+  }
+  for (let other = index + 1; other < Math.min(index + 12, layout.anchors.length); other += 1) {
+    const next = layout.anchors[other]
+    if (!next) {
+      continue
+    }
+    minGap = Math.min(minGap, anchor.position.distanceTo(next.position))
+  }
+}
+assert.ok(minGap > 0.85, `拍立得中心间距过近：${minGap}`)
+
 const first = layout.anchors[0]
 assert.ok(first)
 assert.equal(first.index, 0)
-assert.ok(first.position.z > 0, '最早的壁龛应在朝向前院的墙面上')
+assert.ok(first.position.z > 2, '最早的壁龛应在朝向庭院的木屋外墙上')
 assert.ok(first.position.y > 1.4 && first.position.y < 2.1, '最早的壁龛应靠近视线高度')
+assert.ok(Math.abs(first.position.x) < 3, '最早的壁龛应靠近庭院中线')
 
-const front = layout.anchors.filter((anchor) => anchor.position.z > 0)
-assert.ok(front.length >= 24, '朝向前院的一面就应该多于最低验收数量')
+const front = layout.anchors.filter((anchor) => anchor.position.z > 2 && Math.abs(anchor.position.x) < 20)
+assert.ok(front.length >= 24, '朝向庭院的墙面应多于最低验收数量')
 
 let minZ = Infinity
 let maxZ = -Infinity
@@ -44,31 +63,39 @@ for (const anchor of layout.anchors) {
   minX = Math.min(minX, anchor.position.x)
   maxX = Math.max(maxX, anchor.position.x)
 }
-assert.ok(maxZ - minZ > 20, '默认容量要铺进多道隔墙，而不是挤在一面短墙上')
+assert.ok(Math.max(maxZ - minZ, maxX - minX) > 20, '默认容量要铺开在庭院外墙上，而不是挤在一面短墙上')
 assert.ok(maxX - minX > 8)
 
 const small = buildNicheLayout(24)
 assert.equal(small.anchors.length, 24)
 assert.equal(small.capacity, 24)
 
-const pushed = clampWalkPoint({ x: 4, z: 0 }, layout)
-assert.ok(Math.abs(pushed.z) > layout.wallThickness / 2)
-const doorway = clampWalkPoint({ x: 0, z: 0 }, layout)
-assert.equal(doorway.x, 0)
+const centerHouse = layout.houses.find((house) => Math.abs(house.x) < 0.1 && house.courtYaw === 0)
+assert.ok(centerHouse)
+const blocked = clampWalkPoint({ x: 0, z: centerHouse.z }, layout)
+assert.ok(
+  Math.abs(blocked.z - centerHouse.z) > centerHouse.halfZ,
+  '北面木屋没有门洞，落点不能停在屋子里',
+)
 
-const route = buildWalkRoute({ x: 0, z: layout.spawn.z }, { x: 2, z: -5 }, layout)
-assert.ok(route.length >= 2)
-assert.ok(route.some((point) => Math.abs(point.x) < 0.2 && point.z < 0))
-
-assert.ok(layout.spawn.z > layout.plaza.z)
-assert.ok(layout.spawn.z < layout.court.maxZ)
+const around = buildWalkRoute({ x: 0, z: layout.spawn.z }, { x: 0, z: centerHouse.z - centerHouse.halfZ - 4 }, layout)
+assert.ok(around.length >= 2)
 let cursor = { x: 0, z: layout.spawn.z }
+for (const point of around) {
+  assert.equal(segmentHitsHouse(cursor, point, layout.houses), false)
+  assert.ok(segmentClearance(cursor, point, layout.plaza.x, layout.plaza.z) >= layout.plaza.trunk - 0.04)
+  cursor = point
+}
+
+const route = buildWalkRoute({ x: 0, z: layout.spawn.z }, { x: 2.2, z: layout.plaza.z - 1 }, layout)
+assert.ok(route.length >= 1)
+cursor = { x: 0, z: layout.spawn.z }
 for (const point of route) {
   assert.ok(segmentClearance(cursor, point, layout.plaza.x, layout.plaza.z) >= layout.plaza.trunk - 0.04)
   cursor = point
 }
 
-console.log(`壁龛锚点 ${layout.anchors.length} 个，单层容量 ${layout.capacity}，前院正面 ${front.length} 个`)
+console.log(`壁龛锚点 ${layout.anchors.length} 个，单层容量 ${layout.capacity}，朝向庭院 ${front.length} 个，木屋 ${layout.houses.length} 座`)
 
 function segmentClearance(
   from: { x: number; z: number },
@@ -84,4 +111,69 @@ function segmentClearance(
   }
   const t = Math.min(1, Math.max(0, ((centerX - from.x) * abx + (centerZ - from.z) * abz) / len2))
   return Math.hypot(from.x + abx * t - centerX, from.z + abz * t - centerZ)
+}
+
+function segmentHitsHouse(
+  from: { x: number; z: number },
+  to: { x: number; z: number },
+  houses: typeof layout.houses,
+): boolean {
+  for (const house of houses) {
+    const pad = 0.35
+    if (hits(
+      from.x,
+      from.z,
+      to.x,
+      to.z,
+      house.x - house.halfX - pad,
+      house.x + house.halfX + pad,
+      house.z - house.halfZ - pad,
+      house.z + house.halfZ + pad,
+    )) {
+      return true
+    }
+  }
+  return false
+}
+
+function hits(
+  ax: number,
+  az: number,
+  bx: number,
+  bz: number,
+  minX: number,
+  maxX: number,
+  minZ: number,
+  maxZ: number,
+): boolean {
+  const dx = bx - ax
+  const dz = bz - az
+  let t0 = 0
+  let t1 = 1
+  const clip = (p: number, q: number): boolean => {
+    if (Math.abs(p) < 1e-8) {
+      return q >= 0
+    }
+    const ratio = q / p
+    if (p < 0) {
+      if (ratio > t1) {
+        return false
+      }
+      if (ratio > t0) {
+        t0 = ratio
+      }
+    } else {
+      if (ratio < t0) {
+        return false
+      }
+      if (ratio < t1) {
+        t1 = ratio
+      }
+    }
+    return true
+  }
+  if (!clip(-dx, ax - minX) || !clip(dx, maxX - ax) || !clip(-dz, az - minZ) || !clip(dz, maxZ - az)) {
+    return false
+  }
+  return t0 <= t1
 }

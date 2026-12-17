@@ -86,10 +86,10 @@ function addChristmasTree(parent: THREE.Group, layout: HallLayout, bag: PropBag)
     emissiveIntensity: 0.2,
   }))
   const leaf = mat(bag, new THREE.MeshStandardMaterial({
-    color: 0x1d5a34,
-    roughness: 0.78,
-    emissive: 0x0e4a28,
-    emissiveIntensity: 0.65,
+    color: 0x1b6a3c,
+    roughness: 0.62,
+    emissive: 0x145c30,
+    emissiveIntensity: 0.85,
   }))
   const trunk = new THREE.Mesh(geo(bag, new THREE.CylinderGeometry(0.14, 0.2, 0.72, 8)), wood)
   trunk.position.y = 0.36
@@ -109,26 +109,36 @@ function addChristmasTree(parent: THREE.Group, layout: HallLayout, bag: PropBag)
     group.add(cone)
   }
 
-  const palette = [0xffd56a, 0xfff3cc, 0xe85d4c, 0xffe29a]
-  const ornamentGeo = geo(bag, new THREE.SphereGeometry(0.055, 8, 8))
-  for (let index = 0; index < 28; index += 1) {
-    const t = index / 28
-    const y = 0.9 + t * 3.05
-    const radius = 1.12 * (1 - t * 0.8)
-    const angle = t * Math.PI * 8.4
-    const color = palette[index % palette.length] ?? 0xffd56a
-    const ornament = new THREE.Mesh(
-      ornamentGeo,
-      mat(bag, new THREE.MeshStandardMaterial({
-        color,
-        emissive: color,
-        emissiveIntensity: 1.35,
-        roughness: 0.35,
-      })),
-    )
-    ornament.position.set(Math.cos(angle) * radius, y, Math.sin(angle) * radius)
-    group.add(ornament)
+  const glowTexture = createRadialTexture()
+  bag.textures.push(glowTexture)
+  const bulbGeo = geo(bag, new THREE.SphereGeometry(0.055, 8, 8))
+  const bulbColors = [0xffe7a8, 0xfff6d4, 0xffb15a, 0xffd27a]
+  const bulbMaterials = bulbColors.map((color) => mat(bag, new THREE.MeshBasicMaterial({ color })))
+  const stringGlow = mat(bag, createGlowMaterial(glowTexture, 0xffc27a, 0.72))
+  for (let index = 0; index < 42; index += 1) {
+    const t = index / 42
+    const y = 0.78 + t * 3.35
+    const radius = 1.22 * (1 - t * 0.78)
+    const angle = t * Math.PI * 9.2
+    const bulb = new THREE.Mesh(bulbGeo, bulbMaterials[index % bulbMaterials.length] ?? bulbMaterials[0]!)
+    bulb.position.set(Math.cos(angle) * radius, y, Math.sin(angle) * radius)
+    const halo = createGlowSprite(stringGlow, 1.15)
+    halo.position.copy(bulb.position)
+    group.add(bulb, halo)
   }
+
+  const bodyGlow = mat(bag, createGlowMaterial(glowTexture, 0xffb35a, 0.34))
+  for (const [height, size] of [[1.45, 4.4], [2.45, 3.8], [3.35, 2.8]] as const) {
+    const body = createGlowSprite(bodyGlow, size)
+    body.position.y = height
+    group.add(body)
+  }
+
+  const lowLight = new THREE.PointLight(0xffb15a, 5, 5.5, 2)
+  lowLight.position.y = 1.55
+  const midLight = new THREE.PointLight(0xffc98a, 6, 6, 2)
+  midLight.position.y = 2.65
+  group.add(lowLight, midLight)
 
   const star = new THREE.Mesh(
     geo(bag, new THREE.OctahedronGeometry(0.16, 0)),
@@ -138,17 +148,10 @@ function addChristmasTree(parent: THREE.Group, layout: HallLayout, bag: PropBag)
   star.rotation.y = 0.4
   group.add(star)
 
-  const glowTexture = createRadialTexture()
-  bag.textures.push(glowTexture)
   const starGlow = mat(bag, createGlowMaterial(glowTexture, 0xffe3a0, 0.95))
-  const starSprite = createGlowSprite(starGlow, 1.35)
+  const starSprite = createGlowSprite(starGlow, 1.45)
   starSprite.position.y = 4.32
   group.add(starSprite)
-
-  const halo = mat(bag, createGlowMaterial(glowTexture, 0xffb35a, 0.48))
-  const haloSprite = createGlowSprite(halo, 7.2)
-  haloSprite.position.y = 2.5
-  group.add(haloSprite)
 
   parent.add(group)
 }
@@ -251,10 +254,10 @@ async function addPines(parent: THREE.Group, layout: HallLayout, token: number):
   }
 
   const spots = [
-    { x: -13.2, z: layout.plaza.z + 1.5, rot: 0.4 },
-    { x: 13.5, z: layout.plaza.z - 0.8, rot: 1.1 },
-    { x: -12.2, z: layout.court.maxZ - 0.4, rot: 0.2 },
-    { x: 12.6, z: layout.spawn.z + 0.6, rot: -0.4 },
+    { x: -28, z: layout.plaza.z + 1.2, rot: 0.4 },
+    { x: 28.4, z: layout.plaza.z - 1.4, rot: 1.1 },
+    { x: -27, z: layout.plaza.z + 6, rot: 0.2 },
+    { x: 27.5, z: layout.spawn.z, rot: -0.4 },
   ]
   for (const spot of spots) {
     const pine = template.clone(true)

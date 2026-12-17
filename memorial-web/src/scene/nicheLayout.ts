@@ -2,9 +2,7 @@ import * as THREE from 'three'
 
 /**
  * 单层壁龛容量与后端 FLOOR_CAPACITY 对齐，默认 2068。
- * 24 只是任务书里的最低可见数量，不是一层的龛位上限。
- * 锚点是纯数据；网格按隔墙铺开，真正的相框网格用 InstancedMesh，
- * 照片、名牌和蜡烛只为墙上已有的纪念生成。
+ * 锚点铺在户外木屋朝向庭院和朝向外侧的墙面上，不进室内走廊。
  */
 export const DEFAULT_FLOOR_CAPACITY = 2068
 
@@ -41,6 +39,15 @@ export interface HallPlaza {
   trunk: number
 }
 
+export interface YardHouse {
+  x: number
+  z: number
+  halfX: number
+  halfZ: number
+  /** 朝向庭院的墙面法线偏航。 */
+  courtYaw: number
+}
+
 export interface HallLayout {
   capacity: number
   anchors: NicheAnchor[]
@@ -62,6 +69,7 @@ export interface HallLayout {
   court: HallCourt
   plaza: HallPlaza
   walls: WallPlane[]
+  houses: YardHouse[]
   spawn: THREE.Vector3
 }
 
@@ -71,19 +79,32 @@ export interface WalkPoint {
   z: number
 }
 
-const ROWS = 4
-const SIDE_COLUMNS = 16
-const PITCH_X = 0.5
-const PITCH_Y = 0.68
-const BASE_Y = 1.02
-const DOOR_HALF = 1.25
-const FRAME_MARGIN = 0.2
-const WALL_THICKNESS = 0.46
-const BAY_CLEAR = 3.2
-const WALL_HEIGHT = 3.92
-const DOOR_HEIGHT = 2.5
-
+const PITCH_X = 1.02
+const PITCH_Y = 1.18
+const FRONT_PITCH = 1.32
+const BASE_Y = 1.58
+const WALL_HEIGHT = 4.7
 const UP = new THREE.Vector3(0, 1, 0)
+
+const NORTH_Z = 1.55
+const NORTH_HALF_X = 3.4
+const NORTH_HALF_Z = 2.2
+const FLANK_X = 23.2
+const FLANK_HALF_X = 2.2
+const FLANK_HALF_Z = 4.55
+const FLANK_Z0 = 8.5
+const FLANK_SPACING = 10.8
+
+interface FacePlan {
+  x: number
+  z: number
+  yaw: number
+  length: number
+  rows: number
+  pitch: number
+  priority: number
+  sort: number
+}
 
 function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value))
@@ -97,145 +118,245 @@ function normalizeCapacity(capacity: number): number {
   if (Number.isInteger(capacity) && capacity >= 1) {
     return capacity
   }
-
   return DEFAULT_FLOOR_CAPACITY
 }
 
+function slotsOnFace(length: number, pitch: number, rows: number): number {
+  const cols = Math.max(1, Math.floor((length - 1.5) / pitch))
+  return cols * rows
+}
+
+function flankHouses(count: number): YardHouse[] {
+  const houses: YardHouse[] = []
+  for (const side of [-1, 1]) {
+    for (let index = 0; index < count; index += 1) {
+      houses.push({
+        x: side * FLANK_X,
+        z: FLANK_Z0 - index * FLANK_SPACING,
+        halfX: FLANK_HALF_X,
+        halfZ: FLANK_HALF_Z,
+        courtYaw: side > 0 ? -Math.PI / 2 : Math.PI / 2,
+      })
+    }
+  }
+  return houses
+}
+
+function buildHouses(): YardHouse[] {
+  const north: YardHouse[] = []
+  for (let index = -2; index <= 2; index += 1) {
+    north.push({
+      x: index * 7.05,
+      z: NORTH_Z,
+      halfX: NORTH_HALF_X,
+      halfZ: NORTH_HALF_Z,
+      courtYaw: 0,
+    })
+  }
+
+  let flankCount = 6
+  while (flankCount < 40 && budget([...north, ...flankHouses(flankCount)]) < DEFAULT_FLOOR_CAPACITY + 32) {
+    flankCount += 1
+  }
+  return [...north, ...flankHouses(flankCount)]
+}
+
+function faceLength(house: YardHouse, yaw: number): number {
+  return Math.abs(Math.cos(yaw)) > 0.5 ? house.halfX * 2 : house.halfZ * 2
+}
+
+function faceOffset(house: YardHouse, yaw: number): number {
+  return Math.abs(Math.cos(yaw)) > 0.5 ? house.halfZ : house.halfX
+}
+
+function budget(houses: YardHouse[]): number {
+  let total = 0
+  for (const house of houses) {
+    const length = faceLength(house, house.courtYaw)
+    const frontRows = Math.abs(house.courtYaw) < 0.2 && Math.abs(house.x) < 18 ? 2 : 3
+    const frontPitch = frontRows === 2 ? FRONT_PITCH : PITCH_X
+    total += slotsOnFace(length, frontPitch, frontRows)
+    total += slotsOnFace(length, PITCH_X, 3)
+  }
+  return total
+}
+
+function buildFaces(houses: YardHouse[]): FacePlan[] {
+  const faces: FacePlan[] = []
+  for (const house of houses) {
+    const length = faceLength(house, house.courtYaw)
+    const towardCourt = Math.abs(house.courtYaw) < 0.2 && Math.abs(house.x) < 18
+    const frontRows = towardCourt ? 2 : 3
+    const frontPitch = towardCourt ? FRONT_PITCH : PITCH_X
+    const courtOffset = faceOffset(house, house.courtYaw)
+    faces.push({
+      x: house.x + Math.sin(house.courtYaw) * courtOffset,
+      z: house.z + Math.cos(house.courtYaw) * courtOffset,
+      yaw: house.courtYaw,
+      length,
+      rows: frontRows,
+      pitch: frontPitch,
+      priority: towardCourt ? (Math.abs(house.x) < 0.1 ? 0 : 1) : 2,
+      sort: Math.abs(house.x) + Math.abs(house.z - 9),
+    })
+    const outerYaw = house.courtYaw + Math.PI
+    const outerOffset = faceOffset(house, outerYaw)
+    faces.push({
+      x: house.x + Math.sin(outerYaw) * outerOffset,
+      z: house.z + Math.cos(outerYaw) * outerOffset,
+      yaw: outerYaw,
+      length,
+      rows: 3,
+      pitch: PITCH_X,
+      priority: 3,
+      sort: Math.abs(house.x) + Math.abs(house.z - 9),
+    })
+  }
+  faces.sort((a, b) => a.priority - b.priority || a.sort - b.sort)
+  return faces
+}
+
 /**
- * 隔墙南北两面都排龛。靠门、齐眼高的位置先编号，
- * 这样 1 楼最早的纪念会出现在前院正对的主壁上。
+ * 朝向庭院、齐眼高的位置先编号，已有纪念仍出现在广场正对的木屋墙上。
  */
 export function buildNicheLayout(capacity: number = DEFAULT_FLOOR_CAPACITY): HallLayout {
   const safeCapacity = normalizeCapacity(capacity)
-  const nichesPerFace = ROWS * SIDE_COLUMNS * 2
-  const nichesPerWall = nichesPerFace * 2
-  const wallCount = Math.max(1, Math.ceil(safeCapacity / nichesPerWall))
-  const pitchZ = WALL_THICKNESS + BAY_CLEAR
-  const hallHalfWidth = DOOR_HALF + FRAME_MARGIN + SIDE_COLUMNS * PITCH_X + 0.85
+  const houses = buildHouses()
+  const faces = buildFaces(houses)
   const anchors: NicheAnchor[] = []
-  const walls: WallPlane[] = []
-  const rowOrder = [1, 2, 0, 3]
-  let index = 0
 
-  const place = (x: number, y: number, z: number, quaternion: THREE.Quaternion): boolean => {
-    if (index >= safeCapacity) {
+  const place = (x: number, y: number, z: number, yaw: number): boolean => {
+    if (anchors.length >= safeCapacity) {
       return false
     }
-
     anchors.push({
-      index,
+      index: anchors.length,
       position: new THREE.Vector3(x, y, z),
-      quaternion: quaternion.clone(),
+      quaternion: yawQuaternion(yaw),
     })
-    index += 1
     return true
   }
 
-  for (let wallIndex = 0; wallIndex < wallCount; wallIndex += 1) {
-    const z = -wallIndex * pitchZ
-    walls.push({
-      index: wallIndex,
-      z,
-      halfDepth: WALL_THICKNESS / 2,
+  let filled = false
+  for (const face of faces) {
+    const cols = Math.max(1, Math.floor((face.length - 1.5) / face.pitch))
+    const columns = Array.from({ length: cols }, (_, column) => column)
+    columns.sort((a, b) => {
+      const mid = (cols - 1) / 2
+      const da = Math.abs(a - mid)
+      const db = Math.abs(b - mid)
+      if (Math.abs(da - db) > 0.01) {
+        return da - db
+      }
+      return b - a
     })
+    const normalX = Math.sin(face.yaw)
+    const normalZ = Math.cos(face.yaw)
+    const tangentX = Math.cos(face.yaw)
+    const tangentZ = -Math.sin(face.yaw)
 
-    for (const face of [1, -1]) {
-      const quaternion = yawQuaternion(face === 1 ? 0 : Math.PI)
-      const zFace = z + face * (WALL_THICKNESS / 2 + 0.04)
-
-      for (const row of rowOrder) {
-        const y = BASE_Y + row * PITCH_Y
-        let filled = false
-
-        for (let column = 0; column < SIDE_COLUMNS; column += 1) {
-          const xRight = DOOR_HALF + FRAME_MARGIN + PITCH_X / 2 + column * PITCH_X
-          if (!place(xRight, y, zFace, quaternion) || !place(-xRight, y, zFace, quaternion)) {
-            filled = true
-            break
-          }
-        }
-
-        if (filled) {
+    for (let row = 0; row < face.rows; row += 1) {
+      const y = BASE_Y + row * PITCH_Y
+      for (const column of columns) {
+        const along = (column - (cols - 1) / 2) * face.pitch
+        const x = face.x + tangentX * along + normalX * 0.06
+        const z = face.z + tangentZ * along + normalZ * 0.06
+        if (!place(x, y, z, face.yaw)) {
+          filled = true
           break
         }
       }
-
-      if (index >= safeCapacity) {
+      if (filled) {
         break
       }
     }
-
-    if (index >= safeCapacity) {
+    if (filled) {
       break
     }
   }
 
-  const firstWall = walls[0]
-  const lastWall = walls[walls.length - 1]
-  const southFace = (firstWall?.z ?? 0) + WALL_THICKNESS / 2
-  const northEnd = (lastWall?.z ?? 0) - WALL_THICKNESS / 2 - BAY_CLEAR * 0.9
-  const innerX = hallHalfWidth - 0.62
-  const court: HallCourt = {
-    minX: -innerX,
-    maxX: innerX,
-    minZ: southFace + 0.7,
-    maxZ: southFace + 13.2,
-  }
-  const bounds: HallBounds = {
-    minX: -innerX,
-    maxX: innerX,
-    minZ: northEnd,
-    maxZ: court.maxZ - 0.35,
-  }
   const plaza: HallPlaza = {
     x: 0,
-    z: southFace + 5.9,
-    radius: 3.35,
+    z: 9.6,
+    radius: 4.35,
     trunk: 1.15,
+  }
+  const court: HallCourt = {
+    minX: -20.2,
+    maxX: 20.2,
+    minZ: 4.15,
+    maxZ: 16.2,
+  }
+  const lastFlank = FLANK_Z0 - 39 * FLANK_SPACING
+  const bounds: HallBounds = {
+    minX: -30,
+    maxX: 30,
+    minZ: lastFlank - 8,
+    maxZ: 20,
   }
 
   return {
     capacity: safeCapacity,
     anchors,
-    rows: ROWS,
-    sideColumns: SIDE_COLUMNS,
+    rows: 3,
+    sideColumns: 8,
     pitchX: PITCH_X,
     pitchY: PITCH_Y,
     baseY: BASE_Y,
-    doorHalf: DOOR_HALF,
-    frameMargin: FRAME_MARGIN,
-    wallThickness: WALL_THICKNESS,
-    bayClear: BAY_CLEAR,
-    pitchZ,
-    wallCount: walls.length,
-    hallHalfWidth,
+    doorHalf: 0,
+    frameMargin: 0.4,
+    wallThickness: 0.4,
+    bayClear: 0,
+    pitchZ: 0,
+    wallCount: 0,
+    hallHalfWidth: 26,
     wallHeight: WALL_HEIGHT,
-    doorHeight: DOOR_HEIGHT,
+    doorHeight: 0,
     bounds,
     court,
     plaza,
-    walls,
-    spawn: new THREE.Vector3(0, 0, Math.min(plaza.z + 3.2, bounds.maxZ - 0.45)),
+    walls: [],
+    houses,
+    spawn: new THREE.Vector3(0, 0, plaza.z + 3.55),
   }
+}
+
+function pushOutOfHouses(x: number, z: number, houses: readonly YardHouse[]): { x: number; z: number } {
+  let nextX = x
+  let nextZ = z
+  for (const house of houses) {
+    const pad = 0.55
+    const minX = house.x - house.halfX - pad
+    const maxX = house.x + house.halfX + pad
+    const minZ = house.z - house.halfZ - pad
+    const maxZ = house.z + house.halfZ + pad
+    if (nextX <= minX || nextX >= maxX || nextZ <= minZ || nextZ >= maxZ) {
+      continue
+    }
+    const left = nextX - minX
+    const right = maxX - nextX
+    const south = nextZ - minZ
+    const north = maxZ - nextZ
+    const nearest = Math.min(left, right, south, north)
+    if (nearest === left) {
+      nextX = minX
+    } else if (nearest === right) {
+      nextX = maxX
+    } else if (nearest === south) {
+      nextZ = minZ
+    } else {
+      nextZ = maxZ
+    }
+  }
+  return { x: nextX, z: nextZ }
 }
 
 export function clampWalkPoint(point: { x: number; z: number }, layout: HallLayout): WalkPoint {
   let x = clamp(point.x, layout.bounds.minX, layout.bounds.maxX)
   let z = clamp(point.z, layout.bounds.minZ, layout.bounds.maxZ)
-
-  for (const wall of layout.walls) {
-    const south = wall.z + wall.halfDepth + 0.16
-    const north = wall.z - wall.halfDepth - 0.16
-    if (z >= south || z <= north) {
-      continue
-    }
-
-    if (Math.abs(x) <= layout.doorHalf - 0.2) {
-      continue
-    }
-
-    z = Math.abs(z - south) <= Math.abs(z - north) ? south : north
-  }
+  const outside = pushOutOfHouses(x, z, layout.houses)
+  x = outside.x
+  z = outside.z
 
   const dx = x - layout.plaza.x
   const dz = z - layout.plaza.z
@@ -253,9 +374,101 @@ export function clampWalkPoint(point: { x: number; z: number }, layout: HallLayo
   return { x, y: 0, z }
 }
 
+function segmentHitsAabb(
+  ax: number,
+  az: number,
+  bx: number,
+  bz: number,
+  minX: number,
+  maxX: number,
+  minZ: number,
+  maxZ: number,
+): boolean {
+  const dx = bx - ax
+  const dz = bz - az
+  let t0 = 0
+  let t1 = 1
+  const clip = (p: number, q: number): boolean => {
+    if (Math.abs(p) < 1e-8) {
+      return q >= 0
+    }
+    const r = q / p
+    if (p < 0) {
+      if (r > t1) {
+        return false
+      }
+      if (r > t0) {
+        t0 = r
+      }
+    } else {
+      if (r < t0) {
+        return false
+      }
+      if (r < t1) {
+        t1 = r
+      }
+    }
+    return true
+  }
+  if (!clip(-dx, ax - minX) || !clip(dx, maxX - ax) || !clip(-dz, az - minZ) || !clip(dz, maxZ - az)) {
+    return false
+  }
+  return t0 <= t1
+}
+
+function houseBlocking(from: { x: number; z: number }, to: { x: number; z: number }, houses: readonly YardHouse[]): YardHouse | null {
+  for (const house of houses) {
+    const pad = 0.4
+    if (segmentHitsAabb(
+      from.x,
+      from.z,
+      to.x,
+      to.z,
+      house.x - house.halfX - pad,
+      house.x + house.halfX + pad,
+      house.z - house.halfZ - pad,
+      house.z + house.halfZ + pad,
+    )) {
+      return house
+    }
+  }
+  return null
+}
+
 /**
- * 隔墙只在门洞可穿行。先收到中线，再逐道穿过门洞，最后走向落点。
- * 广场中心的树干会把直线拨到一侧。
+ * 北面木屋连成一面实墙。要到墙后，从两侧的露天空隙绕过去。
+ */
+function routeAroundHouses(
+  from: { x: number; z: number },
+  goal: WalkPoint,
+  layout: HallLayout,
+): WalkPoint[] {
+  const points: WalkPoint[] = []
+  let cursor = { x: from.x, z: from.z }
+  if (houseBlocking(cursor, goal, layout.houses)) {
+    const west = -19.4
+    const east = 19.4
+    const westScore = Math.abs(cursor.x - west) + Math.abs(goal.x - west)
+    const eastScore = Math.abs(cursor.x - east) + Math.abs(goal.x - east)
+    const lane = westScore <= eastScore ? west : east
+    const beside = clampWalkPoint({ x: lane, z: cursor.z }, layout)
+    const across = clampWalkPoint({ x: lane, z: goal.z }, layout)
+    points.push(beside, across)
+    cursor = across
+  }
+  const blocking = houseBlocking(cursor, goal, layout.houses)
+  if (blocking) {
+    const pad = 1.4
+    const zSide = cursor.z < blocking.z ? blocking.z - blocking.halfZ - pad : blocking.z + blocking.halfZ + pad
+    points.push(clampWalkPoint({ x: cursor.x, z: zSide }, layout))
+    points.push(clampWalkPoint({ x: goal.x, z: zSide }, layout))
+  }
+  points.push(goal)
+  return points
+}
+
+/**
+ * 木屋是实心的，走路从屋外绕过去。广场中心的树干也会把直线拨开。
  */
 export function buildWalkRoute(
   from: { x: number; z: number },
@@ -263,31 +476,7 @@ export function buildWalkRoute(
   layout: HallLayout,
 ): WalkPoint[] {
   const goal = clampWalkPoint(to, layout)
-  const points: WalkPoint[] = []
-  const direction = Math.sign(goal.z - from.z)
-
-  if (direction !== 0) {
-    const between = layout.walls.filter((wall) => {
-      if (direction > 0) {
-        return wall.z > from.z + 0.05 && wall.z < goal.z - 0.05
-      }
-
-      return wall.z < from.z - 0.05 && wall.z > goal.z + 0.05
-    })
-    between.sort((a, b) => (a.z - b.z) * direction)
-
-    if (between.length > 0 && Math.abs(from.x) > 0.08) {
-      points.push(clampWalkPoint({ x: 0, z: from.z }, layout))
-    }
-
-    for (const wall of between) {
-      const exitZ = wall.z + direction * (wall.halfDepth + 0.62)
-      points.push(clampWalkPoint({ x: 0, z: exitZ }, layout))
-    }
-  }
-
-  points.push(goal)
-  return routeAroundPlaza(from, points, layout)
+  return routeAroundPlaza(from, routeAroundHouses(from, goal, layout), layout)
 }
 
 function segmentHitsCircle(
@@ -303,14 +492,12 @@ function segmentHitsCircle(
   if (len2 < 1e-8) {
     return Math.hypot(from.x - centerX, from.z - centerZ) < radius
   }
-
   const t = Math.min(1, Math.max(0, ((centerX - from.x) * abx + (centerZ - from.z) * abz) / len2))
   const dx = from.x + abx * t - centerX
   const dz = from.z + abz * t - centerZ
   return dx * dx + dz * dz < radius * radius
 }
 
-/** 圣诞树树干占着广场中心，走路从东侧或西侧绕过去。 */
 function routeAroundPlaza(
   from: { x: number; z: number },
   points: WalkPoint[],

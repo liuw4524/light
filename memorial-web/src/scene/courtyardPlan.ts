@@ -38,14 +38,3 @@ export function benchSpots(layout: HallLayout): BenchSpot[] {
   })
 }
 
-/**
- * 南侧两座木屋，站在入口两侧，镜头从它们中间望进庭院。
- */
-export function cottageSpots(layout: HallLayout): GroundSpot[] {
-  const x = 4.15
-  const z = layout.plaza.z + 4.45
-  return [
-    { x, z },
-    { x: -x, z },
-  ]
-}
