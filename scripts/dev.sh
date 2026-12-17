@@ -35,8 +35,7 @@ trap cleanup EXIT INT TERM
 
 printf '后端 http://127.0.0.1:8000/api/health\n'
 (
-  cd "$ROOT/memorial-api" || exit 1
-  exec php artisan serve --host=127.0.0.1 --port=8000
+  exec "$ROOT/scripts/serve-api.sh" 127.0.0.1 8000
 ) &
 API_PID="$!"
 

@@ -38,6 +38,7 @@ class StoreMemorialPhotoRequest extends FormRequest
             'photo.mimes' => '照片只支持 jpeg、png 或 webp。',
             'photo.mimetypes' => '照片只支持 jpeg、png 或 webp。',
             'photo.max' => '照片不能超过 5MB。',
+            'photo.uploaded' => '照片没有上传成功。请确认文件不超过 5MB，并且是 jpeg、png 或 webp。',
         ];
     }
 }

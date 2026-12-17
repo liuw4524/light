@@ -6,6 +6,7 @@ use App\Models\Memorial;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
+use Symfony\Component\HttpFoundation\File\UploadedFile as SymfonyUploadedFile;
 use Tests\Concerns\CreatesMemorials;
 use Tests\TestCase;
 
@@ -188,6 +189,31 @@ class MemorialPhotoTest extends TestCase
         $invalid->assertStatus(422);
         $invalid->assertJsonPath('message', '照片只支持 jpeg、png 或 webp。');
         $this->assertDatabaseMissing('memorials', ['pet_name' => '无效照片']);
+    }
+
+    public function test_php_rejected_upload_returns_chinese_instead_of_validation_uploaded(): void
+    {
+        $created = $this->createMemorial();
+        $path = tempnam(sys_get_temp_dir(), 'ini-size');
+        $this->assertIsString($path);
+        file_put_contents($path, 'x');
+
+        $file = new SymfonyUploadedFile($path, 'pet.png', 'image/png', UPLOAD_ERR_INI_SIZE, true);
+
+        $response = $this->post('/api/memorials/'.$created['id'].'/photo', [
+            'photo' => $file,
+        ], [
+            'X-Edit-Key' => $created['edit_key'],
+            'Accept' => 'application/json',
+        ]);
+
+        $response->assertStatus(422);
+        $response->assertJsonPath(
+            'message',
+            '照片没有上传成功。请确认文件不超过 5MB，并且是 jpeg、png 或 webp。',
+        );
+        $this->assertStringNotContainsString('validation.uploaded', $response->getContent());
+        @unlink($path);
     }
 
     public function test_photo_route_without_a_file_is_chinese_not_found(): void

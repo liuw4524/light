@@ -35,6 +35,7 @@ memorial-api/                 Laravel API（PHP 8.3，本地默认 SQLite）
 - Node.js 22+、npm
 - PHP 8.3+（扩展：curl、mbstring、xml、zip、sqlite、bcmath）
 - Composer 2
+- 照片上传：`upload_max_filesize=6M`，`post_max_size=8M`。应用本身只收 5MB，这两项要更大，multipart 才放得下。系统默认常常是 `upload_max_filesize=2M`，大于 2MB 的文件会在进应用之前被丢掉。
 
 本地默认数据库是 SQLite，不需要 MySQL 或 Redis。要改用 MySQL 时，编辑 `memorial-api/.env`：把 `DB_CONNECTION` 设为 `mysql`，并填写 `DB_HOST`、`DB_PORT`、`DB_DATABASE`、`DB_USERNAME`、`DB_PASSWORD`。
 
@@ -49,6 +50,10 @@ memorial-api/                 Laravel API（PHP 8.3，本地默认 SQLite）
 
 - 前端：<http://127.0.0.1:5173>
 - 后端：<http://127.0.0.1:8000/api/health>
+
+`./scripts/dev.sh` 和 `./scripts/smoke.sh` 通过 `./scripts/serve-api.sh` 启动 `php artisan serve`。这个脚本会加载 `memorial-api/php.d/uploads.ini`（6M / 8M），并让真正处理请求的 `php -S` 用上它。只把限制写进文档、或只改当前命令行进程，网页上传仍然会停在 2MB。
+
+部署到 php-fpm 或其他 SAPI 时，在该站点实际使用的 `php.ini` 或 `conf.d` 里写上同样的两项。改 CLI 的 php.ini 不会作用到 FPM。
 
 浏览器左上角应显示「已连接」。拖拽旋转视角，滚轮缩放。把窗口拉大拉小，地面不应被拉变形。
 

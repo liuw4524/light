@@ -18,6 +18,8 @@ GET  /api/wall?floor=1
 
 创建纪念的响应里带一次明文 `edit_key`，库里只存哈希。照片默认写在 `public` 磁盘；生产把 `MEMORIAL_PHOTO_DISK` 改成 `s3` 或 `cos`。单层容量看 `FLOOR_CAPACITY`，默认 2068。当前层满了才插入下一层，查询墙列表不会预先建层。
 
+照片接口最多收 5MB。PHP 还要能接住这个体积：`upload_max_filesize=6M`，`post_max_size=8M`，配置在 `php.d/uploads.ini`。本地请用仓库根目录的 `./scripts/serve-api.sh`（`dev.sh` / `smoke.sh` 已经会调用它）。`php artisan serve` 会再开一个进程处理请求；脚本用 `PHP_INI_SCAN_DIR` 把上述限制传给那个进程。部署到 php-fpm 时，把同样两项写进 FPM 使用的 php.ini，不要只改 CLI。
+
 浏览器源 `http://localhost:5173` 和 `http://127.0.0.1:5173` 始终允许跨域。更多源写在 `.env` 的 `CORS_ALLOWED_ORIGINS`。
 
 祭奠、长明灯购买、微信登录都不在本里程碑。纪念表没有到期时间。
