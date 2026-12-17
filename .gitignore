@@ -1,0 +1,44 @@
+# Node / Vite
+node_modules/
+dist/
+dist-ssr/
+.vite/
+*.local
+
+# Env and secrets
+.env
+.env.*
+!.env.example
+
+# PHP / Laravel
+vendor/
+.phpunit.cache/
+.phpunit.result.cache
+.phpactor.json
+auth.json
+Homestead.json
+Homestead.yaml
+
+# SQLite
+*.sqlite
+*.sqlite-journal
+*.sqlite-shm
+*.sqlite-wal
+
+# Laravel runtime
+memorial-api/storage/*.key
+memorial-api/storage/pail
+memorial-api/public/hot
+memorial-api/public/storage
+memorial-api/bootstrap/cache/*.php
+
+# Logs and OS
+*.log
+.DS_Store
+Thumbs.db
+
+# Editors
+.idea/
+.vscode/
+.nova/
+.zed/
