@@ -1,0 +1,67 @@
+html,
+body {
+  margin: 0;
+  height: 100%;
+  background: #1e2836;
+  color: #f6f1e8;
+  font-family: "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", "Microsoft YaHei", sans-serif;
+}
+
+#app {
+  position: relative;
+  height: 100%;
+  overflow: hidden;
+}
+
+#scene-root {
+  position: absolute;
+  inset: 0;
+}
+
+#scene-root canvas {
+  display: block;
+}
+
+.health-badge {
+  position: absolute;
+  top: 16px;
+  left: 16px;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 0;
+  padding: 8px 12px;
+  border-radius: 999px;
+  background: rgba(20, 24, 32, 0.78);
+  color: #f6f1e8;
+  font-size: 14px;
+  line-height: 1;
+  pointer-events: none;
+}
+
+.health-badge__brand {
+  font-weight: 600;
+  letter-spacing: 0.08em;
+}
+
+.health-badge__status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.health-badge__dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #d4a017;
+}
+
+.health-badge[data-state='connected'] .health-badge__dot {
+  background: #3dbe7a;
+}
+
+.health-badge[data-state='disconnected'] .health-badge__dot {
+  background: #e15b4c;
+}

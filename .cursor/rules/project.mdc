@@ -1,0 +1,54 @@
+---
+description: 爪迹 2.0 全局硬约束（首期 M0–M4）
+alwaysApply: true
+---
+
+# 爪迹 2.0 · 全局约束
+
+产品是「爪迹」3D 宠物纪念馆独立站。体验范式参考 Light a Paw，视觉、建筑壳、文案和交互都原创。
+
+## 首期范围
+
+只做 M0–M4：
+
+- 1F 大厅
+- 纪念壁龛
+- 宠物详情 3D 展示柜
+- 免登录建档、点烛、献花、留言
+- 长明灯用模拟开关验收
+
+真实微信支付（任务书 T15）后置，不在首期验收里实现。微信登录和小程序跳转也不在首期实现，只预留扩展点：`memorial-api/routes/api.php` 里的说明。不要把登录写进 `src/scene/`。
+
+不做：多语言站点、60 层主题全集、实物电商、AI 书信、原生 App、socket 大同步、节日特惠大全。
+
+## 纯中文
+
+界面、接口文案、脚本提示只用简体中文。不引入 i18n 库、语言切换或自动翻译。
+
+## 动态楼层
+
+从 1F 起步，当前层满了再开 2F。库表和接口要能动态开层（M1 起做，M0 不建业务表）。单层容量可配置，默认 2068。开发/测试用 `FLOOR_CAPACITY` 调小来验证自动开层。M0 的 `.env.example` 里这条仍是注释，读取逻辑随 M1 的楼层接口一起落地。
+
+## 版权与原创边界
+
+- 不复制 Light a Paw 的模型、贴图、UI 资源和文案。
+- 只用 CC0 / CC-BY 3.0 素材。素材清单在 `memorial-web/public/models/CREDITS.md`。
+- 三个 CC-BY 3.0 模型必须署名，关于/致谢页（后续里程碑）保留这段意思：
+  - `gifts/teddy-bear.glb`：Bear，antoine1germ
+  - `gifts/yarn-ball.glb`：Yarn Ball v2，sirkitree
+  - `gifts/toy-mouse.glb`：Toy Mouse，sirkitree
+  - 许可：CC BY 3.0（https://creativecommons.org/licenses/by/3.0/），来源 Poly Pizza（https://poly.pizza）
+
+## 永久原则
+
+核心纪念页，以及已经产生的蜡烛和留言，用户停付也不删除。长明灯一旦点亮，不做到期清除。
+
+## 架构解耦
+
+- 前端 3D 在 `memorial-web/src/scene/`。这里禁止直接 `fetch`。请求统一经 `memorial-web/src/api/`。
+- 后端按当前里程碑增量建表和加接口。M0 只有健康检查，不要提前做纪念、照片、祭奠等业务表。
+- 不顺手重构与本任务无关的旧表。
+
+## 本地脚本
+
+`scripts/` 下的 shell 要兼容 macOS 自带 bash 3.2。不要使用 `shopt -s globstar`、关联数组，或其它 bash 4+ 语法。
