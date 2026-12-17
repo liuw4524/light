@@ -1,16 +1,18 @@
 import * as THREE from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
+import { benchSpots, lampPosts } from './courtyardPlan.ts'
+import { createGlowMaterial, createGlowSprite, createRadialTexture } from './glowSprite.ts'
 import type { HallLayout } from './nicheLayout.ts'
 
 const loader = new GLTFLoader()
 
-interface PropPlacement {
-  url: string
-  height: number
-  x: number
-  z: number
-  rotation: number
+interface PropBag {
+  geometries: THREE.BufferGeometry[]
+  materials: THREE.Material[]
+  textures: THREE.Texture[]
 }
+
+let mountToken = 0
 
 function fitHeight(object: THREE.Object3D, height: number): void {
   object.position.set(0, 0, 0)
@@ -25,62 +27,240 @@ function fitHeight(object: THREE.Object3D, height: number): void {
   object.position.y -= fitted.min.y
 }
 
-async function loadTemplate(url: string, height: number): Promise<THREE.Object3D | null> {
+/**
+ * 庭院陈设：发光圣诞树、长椅、路灯。先放程序化物件，远处再补 CC0 松树。
+ */
+export async function mountCourtyardProps(parent: THREE.Group, layout: HallLayout): Promise<void> {
+  const token = ++mountToken
+  disposeCourtyardProps(parent)
+  const bag = createBag(parent)
+  addChristmasTree(parent, layout, bag)
+  addBenches(parent, layout, bag)
+  addLamps(parent, layout, bag)
+  await addPines(parent, layout, token)
+}
+
+export function disposeCourtyardProps(parent: THREE.Group): void {
+  const bag = parent.userData.furnishings as PropBag | undefined
+  if (bag) {
+    for (const geometry of bag.geometries) {
+      geometry.dispose()
+    }
+    for (const material of bag.materials) {
+      material.dispose()
+    }
+    for (const texture of bag.textures) {
+      texture.dispose()
+    }
+  }
+  parent.userData.furnishings = undefined
+  parent.clear()
+}
+
+function createBag(parent: THREE.Group): PropBag {
+  const bag: PropBag = { geometries: [], materials: [], textures: [] }
+  parent.userData.furnishings = bag
+  return bag
+}
+
+function geo<T extends THREE.BufferGeometry>(bag: PropBag, geometry: T): T {
+  bag.geometries.push(geometry)
+  return geometry
+}
+
+function mat<T extends THREE.Material>(bag: PropBag, material: T): T {
+  bag.materials.push(material)
+  return material
+}
+
+function addChristmasTree(parent: THREE.Group, layout: HallLayout, bag: PropBag): void {
+  const group = new THREE.Group()
+  group.name = 'christmas-tree'
+  group.position.set(layout.plaza.x, 0, layout.plaza.z)
+  group.userData = { kind: 'scenery' }
+
+  const wood = mat(bag, new THREE.MeshStandardMaterial({
+    color: 0x5a3a24,
+    roughness: 0.8,
+    emissive: 0x1a0c06,
+    emissiveIntensity: 0.2,
+  }))
+  const leaf = mat(bag, new THREE.MeshStandardMaterial({
+    color: 0x1d5a34,
+    roughness: 0.78,
+    emissive: 0x0e4a28,
+    emissiveIntensity: 0.65,
+  }))
+  const trunk = new THREE.Mesh(geo(bag, new THREE.CylinderGeometry(0.14, 0.2, 0.72, 8)), wood)
+  trunk.position.y = 0.36
+  trunk.castShadow = true
+  group.add(trunk)
+
+  const tiers = [
+    { y: 1.2, radius: 1.28, height: 1.5 },
+    { y: 2.15, radius: 0.98, height: 1.28 },
+    { y: 3.0, radius: 0.68, height: 1.12 },
+    { y: 3.72, radius: 0.4, height: 0.86 },
+  ]
+  for (const tier of tiers) {
+    const cone = new THREE.Mesh(geo(bag, new THREE.ConeGeometry(tier.radius, tier.height, 10)), leaf)
+    cone.position.y = tier.y
+    cone.castShadow = true
+    group.add(cone)
+  }
+
+  const palette = [0xffd56a, 0xfff3cc, 0xe85d4c, 0xffe29a]
+  const ornamentGeo = geo(bag, new THREE.SphereGeometry(0.055, 8, 8))
+  for (let index = 0; index < 28; index += 1) {
+    const t = index / 28
+    const y = 0.9 + t * 3.05
+    const radius = 1.12 * (1 - t * 0.8)
+    const angle = t * Math.PI * 8.4
+    const color = palette[index % palette.length] ?? 0xffd56a
+    const ornament = new THREE.Mesh(
+      ornamentGeo,
+      mat(bag, new THREE.MeshStandardMaterial({
+        color,
+        emissive: color,
+        emissiveIntensity: 1.35,
+        roughness: 0.35,
+      })),
+    )
+    ornament.position.set(Math.cos(angle) * radius, y, Math.sin(angle) * radius)
+    group.add(ornament)
+  }
+
+  const star = new THREE.Mesh(
+    geo(bag, new THREE.OctahedronGeometry(0.16, 0)),
+    mat(bag, new THREE.MeshBasicMaterial({ color: 0xffe7a2 })),
+  )
+  star.position.y = 4.32
+  star.rotation.y = 0.4
+  group.add(star)
+
+  const glowTexture = createRadialTexture()
+  bag.textures.push(glowTexture)
+  const starGlow = mat(bag, createGlowMaterial(glowTexture, 0xffe3a0, 0.95))
+  const starSprite = createGlowSprite(starGlow, 1.35)
+  starSprite.position.y = 4.32
+  group.add(starSprite)
+
+  const halo = mat(bag, createGlowMaterial(glowTexture, 0xffb35a, 0.48))
+  const haloSprite = createGlowSprite(halo, 7.2)
+  haloSprite.position.y = 2.5
+  group.add(haloSprite)
+
+  parent.add(group)
+}
+
+function addBenches(parent: THREE.Group, layout: HallLayout, bag: PropBag): void {
+  const wood = mat(bag, new THREE.MeshStandardMaterial({
+    color: 0x7a4b30,
+    roughness: 0.78,
+    emissive: 0x2a140c,
+    emissiveIntensity: 0.18,
+  }))
+  const seatGeo = geo(bag, new THREE.BoxGeometry(1.08, 0.08, 0.36))
+  const backGeo = geo(bag, new THREE.BoxGeometry(1.08, 0.38, 0.06))
+  const legGeo = geo(bag, new THREE.BoxGeometry(0.08, 0.4, 0.08))
+
+  for (const spot of benchSpots(layout)) {
+    const group = new THREE.Group()
+    group.position.set(spot.x, 0, spot.z)
+    group.rotation.y = spot.yaw
+    group.name = 'bench'
+    group.userData = { kind: 'scenery' }
+
+    const seat = new THREE.Mesh(seatGeo, wood)
+    seat.position.y = 0.42
+    seat.castShadow = true
+    seat.receiveShadow = true
+    const back = new THREE.Mesh(backGeo, wood)
+    back.position.set(0, 0.68, -0.15)
+    back.castShadow = true
+    group.add(seat, back)
+    for (const x of [-0.46, 0.46]) {
+      for (const z of [-0.12, 0.12]) {
+        const leg = new THREE.Mesh(legGeo, wood)
+        leg.position.set(x, 0.2, z)
+        leg.castShadow = true
+        group.add(leg)
+      }
+    }
+    parent.add(group)
+  }
+}
+
+function addLamps(parent: THREE.Group, layout: HallLayout, bag: PropBag): void {
+  const wood = mat(bag, new THREE.MeshStandardMaterial({
+    color: 0x4a3020,
+    roughness: 0.8,
+  }))
+  const lanternMat = mat(bag, new THREE.MeshStandardMaterial({
+    color: 0xffe7c2,
+    emissive: 0xffb15e,
+    emissiveIntensity: 2.2,
+    roughness: 0.32,
+  }))
+  const glowTexture = createRadialTexture()
+  bag.textures.push(glowTexture)
+  const glowMat = mat(bag, createGlowMaterial(glowTexture, 0xffc27a, 0.82))
+  const postGeo = geo(bag, new THREE.CylinderGeometry(0.05, 0.07, 2.2, 8))
+  const headGeo = geo(bag, new THREE.BoxGeometry(0.22, 0.3, 0.22))
+  const capGeo = geo(bag, new THREE.BoxGeometry(0.32, 0.06, 0.32))
+
+  for (const spot of lampPosts(layout)) {
+    const group = new THREE.Group()
+    group.position.set(spot.x, 0, spot.z)
+    group.name = 'lamp-post'
+    group.userData = { kind: 'scenery' }
+
+    const post = new THREE.Mesh(postGeo, wood)
+    post.position.y = 1.1
+    post.castShadow = true
+    const head = new THREE.Mesh(headGeo, lanternMat)
+    head.position.y = 2.28
+    const cap = new THREE.Mesh(capGeo, wood)
+    cap.position.y = 2.48
+    const glow = createGlowSprite(glowMat, 1.9)
+    glow.position.y = 2.28
+    group.add(post, head, cap, glow)
+    parent.add(group)
+  }
+}
+
+async function addPines(parent: THREE.Group, layout: HallLayout, token: number): Promise<void> {
+  let template: THREE.Object3D | null = null
   try {
-    const gltf = await loader.loadAsync(url)
-    const template = gltf.scene
-    fitHeight(template, height)
+    const gltf = await loader.loadAsync('/models/nature/tree-pine.glb')
+    template = gltf.scene
+    fitHeight(template, 3.4)
     template.traverse((child) => {
       if (child instanceof THREE.Mesh) {
         child.castShadow = true
         child.receiveShadow = true
       }
     })
-    return template
   } catch (error) {
-    console.warn(`陈设没有载入：${url}`, error)
-    return null
+    console.warn('松树没有载入', error)
+    return
   }
-}
 
-/**
- * 前院陈设只用仓库里的 CC0 模型。不放需要署名的 CC-BY 礼物。
- */
-export async function mountCourtyardProps(parent: THREE.Group, layout: HallLayout): Promise<void> {
-  const z = layout.spawn.z
-  const gate = layout.court.maxZ
-  const placements: PropPlacement[] = [
-    { url: '/models/furniture/bench.glb', height: 0.72, x: 4.7, z: z + 1.35, rotation: -Math.PI / 2 },
-    { url: '/models/furniture/bench.glb', height: 0.72, x: 4.7, z: z - 1.15, rotation: -Math.PI / 2 },
-    { url: '/models/nature/tree-round.glb', height: 3.1, x: -7.4, z: gate - 2.5, rotation: 0.4 },
-    { url: '/models/nature/tree-round.glb', height: 2.7, x: 7.2, z: gate - 2.8, rotation: -0.2 },
-    { url: '/models/nature/lamp-post.glb', height: 2.45, x: -3.15, z: gate - 3.6, rotation: 0 },
-    { url: '/models/nature/lamp-post.glb', height: 2.45, x: 3.15, z: gate - 3.6, rotation: 0 },
-    { url: '/models/furniture/potted-plant.glb', height: 0.72, x: -3.55, z: z - 1.7, rotation: 0.6 },
-    { url: '/models/furniture/potted-plant.glb', height: 0.64, x: 3.7, z: z + 2.3, rotation: -0.4 },
-    { url: '/models/nature/bush.glb', height: 0.55, x: -6.6, z: z + 1.8, rotation: 0.2 },
-    { url: '/models/nature/bush.glb', height: 0.48, x: 6.4, z: z - 2.1, rotation: 1 },
+  if (token !== mountToken || parent.userData.disposed === true || !template) {
+    return
+  }
+
+  const spots = [
+    { x: -13.2, z: layout.plaza.z + 1.5, rot: 0.4 },
+    { x: 13.5, z: layout.plaza.z - 0.8, rot: 1.1 },
+    { x: -12.2, z: layout.court.maxZ - 0.4, rot: 0.2 },
+    { x: 12.6, z: layout.spawn.z + 0.6, rot: -0.4 },
   ]
-
-  const templates = new Map<string, THREE.Object3D>()
-  for (const placement of placements) {
-    const key = `${placement.url}:${placement.height}`
-    if (!templates.has(key)) {
-      const template = await loadTemplate(placement.url, placement.height)
-      if (template) {
-        templates.set(key, template)
-      }
-    }
-
-    const template = templates.get(key)
-    if (!template) {
-      continue
-    }
-
-    const clone = template.clone(true)
-    clone.position.x = placement.x
-    clone.position.z = placement.z
-    clone.rotation.y = placement.rotation
-    parent.add(clone)
+  for (const spot of spots) {
+    const pine = template.clone(true)
+    pine.position.set(spot.x, 0, spot.z)
+    pine.rotation.y = spot.rot
+    pine.userData = { kind: 'scenery' }
+    parent.add(pine)
   }
 }

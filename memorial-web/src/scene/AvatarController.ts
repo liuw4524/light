@@ -24,9 +24,9 @@ export class AvatarController {
   private layout: HallLayout
   private route: WalkPoint[] = []
   private routeIndex = 0
-  private lookYaw = 0
-  private lookPitch = 0.4
-  private distance = 4.15
+  private lookYaw = 0.04
+  private lookPitch = 0.46
+  private distance = 7.4
   private bob = 0
   private moving = false
   private readonly fallback: THREE.Group
@@ -113,6 +113,12 @@ export class AvatarController {
 
   applyZoom(deltaY: number): void {
     this.distance = THREE.MathUtils.clamp(this.distance + deltaY * 0.0045, DISTANCE_MIN, DISTANCE_MAX)
+  }
+
+  frame(yaw: number, pitch: number, distance: number): void {
+    this.lookYaw = yaw
+    this.lookPitch = THREE.MathUtils.clamp(pitch, LOOK_PITCH_MIN, LOOK_PITCH_MAX)
+    this.distance = THREE.MathUtils.clamp(distance, DISTANCE_MIN, DISTANCE_MAX)
   }
 
   update(dt: number): void {

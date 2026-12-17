@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import type { WallItem } from '../api/types.ts'
+import { createGlowMaterial, createGlowSprite, createRadialTexture } from './glowSprite.ts'
 import type { HallLayout, NicheAnchor } from './nicheLayout.ts'
 import { nameplateTexture, silhouetteTexture } from './silhouette.ts'
 
@@ -12,7 +13,7 @@ interface CandleView {
   memorialId: number
   group: THREE.Group
   wax: THREE.MeshStandardMaterial
-  flame: THREE.Mesh
+  flame: THREE.Group
   lit: boolean
 }
 
@@ -42,27 +43,55 @@ export class NicheWall {
   private photoGeo!: THREE.PlaneGeometry
   private nameGeo!: THREE.PlaneGeometry
   private candleGeo!: THREE.CylinderGeometry
-  private flameGeo!: THREE.SphereGeometry
+  private wickGeo!: THREE.CylinderGeometry
+  private flameOuterGeo!: THREE.ConeGeometry
+  private flameInnerGeo!: THREE.ConeGeometry
   private hitGeo!: THREE.BoxGeometry
   private hitMaterial!: THREE.MeshBasicMaterial
+  private flameOuterMat!: THREE.MeshBasicMaterial
+  private flameInnerMat!: THREE.MeshBasicMaterial
+  private flameGlow!: THREE.SpriteMaterial
+  private flameTexture!: THREE.Texture
+  private wickMat!: THREE.MeshBasicMaterial
 
   constructor() {
     this.root.name = 'niche-wall'
     this.loader.setCrossOrigin('anonymous')
-    this.glow = new THREE.PointLight(0xffb15a, 0, 4.5, 2)
+    this.glow = new THREE.PointLight(0xffb15a, 0, 3.2, 2)
     this.glow.position.set(0, 1.4, 1)
     this.root.add(this.glow)
-    this.photoGeo = new THREE.PlaneGeometry(0.32, 0.36)
-    this.nameGeo = new THREE.PlaneGeometry(0.46, 0.16)
-    this.candleGeo = new THREE.CylinderGeometry(0.035, 0.042, 0.14, 8)
-    this.flameGeo = new THREE.SphereGeometry(0.04, 8, 8)
-    this.hitGeo = new THREE.BoxGeometry(0.2, 0.26, 0.16)
+    this.photoGeo = new THREE.PlaneGeometry(0.31, 0.31)
+    this.nameGeo = new THREE.PlaneGeometry(0.32, 0.11)
+    this.candleGeo = new THREE.CylinderGeometry(0.03, 0.038, 0.2, 10)
+    this.wickGeo = new THREE.CylinderGeometry(0.008, 0.008, 0.03, 6)
+    this.flameOuterGeo = new THREE.ConeGeometry(0.058, 0.24, 10)
+    this.flameInnerGeo = new THREE.ConeGeometry(0.028, 0.13, 8)
+    this.hitGeo = new THREE.BoxGeometry(0.2, 0.5, 0.2)
     this.hitMaterial = new THREE.MeshBasicMaterial({
       transparent: true,
       opacity: 0,
       depthWrite: false,
     })
-    this.sharedGeometries.push(this.photoGeo, this.nameGeo, this.candleGeo, this.flameGeo, this.hitGeo)
+    this.flameOuterMat = new THREE.MeshBasicMaterial({
+      color: 0xff7a18,
+      transparent: true,
+      opacity: 0.95,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    })
+    this.flameInnerMat = new THREE.MeshBasicMaterial({ color: 0xfff1a8 })
+    this.wickMat = new THREE.MeshBasicMaterial({ color: 0x2a2118 })
+    this.flameTexture = createRadialTexture()
+    this.flameGlow = createGlowMaterial(this.flameTexture, 0xffb15a, 0.92)
+    this.sharedGeometries.push(
+      this.photoGeo,
+      this.nameGeo,
+      this.candleGeo,
+      this.wickGeo,
+      this.flameOuterGeo,
+      this.flameInnerGeo,
+      this.hitGeo,
+    )
   }
 
   mount(layout: HallLayout): void {
@@ -147,11 +176,11 @@ export class NicheWall {
 
     candle.lit = !candle.lit
     candle.flame.visible = candle.lit
-    candle.wax.color.set(candle.lit ? 0xffe2b8 : 0xf1d7b4)
-    candle.wax.emissive.set(candle.lit ? 0xff7a1a : 0x000000)
-    candle.wax.emissiveIntensity = candle.lit ? 1.05 : 0
+    candle.wax.color.set(candle.lit ? 0xffe6c4 : 0xf3e0c4)
+    candle.wax.emissive.set(candle.lit ? 0xffa24a : 0x000000)
+    candle.wax.emissiveIntensity = candle.lit ? 0.45 : 0
     this.activeCandle = candle.lit ? candle : this.findLitCandle()
-    this.glowTarget = this.activeCandle ? 5.5 : 0
+    this.glowTarget = this.activeCandle ? 2.4 : 0
     if (this.activeCandle) {
       this.activeCandle.group.getWorldPosition(this.glow.position)
       this.glow.position.y += 0.16
@@ -160,12 +189,14 @@ export class NicheWall {
 
   update(time: number): void {
     for (const candle of this.candles.values()) {
-      const target = candle.lit ? 1.32 : 1
+      const target = candle.lit ? 1.04 : 1
       const next = candle.group.scale.x + (target - candle.group.scale.x) * 0.22
       candle.group.scale.setScalar(next)
       if (candle.lit) {
-        const flicker = 0.82 + Math.sin(time * 10 + candle.memorialId) * 0.18
-        candle.flame.scale.setScalar(flicker)
+        const flicker = 0.84 + Math.sin(time * 11 + candle.memorialId) * 0.16
+        const stretch = 0.9 + Math.sin(time * 8.4 + candle.memorialId * 1.7) * 0.18
+        candle.flame.scale.set(flicker, stretch, flicker)
+        candle.flame.rotation.z = Math.sin(time * 7 + candle.memorialId) * 0.16
       }
     }
 
@@ -180,26 +211,33 @@ export class NicheWall {
       geometry.dispose()
     }
     this.hitMaterial.dispose()
+    this.flameOuterMat.dispose()
+    this.flameInnerMat.dispose()
+    this.flameGlow.dispose()
+    this.wickMat.dispose()
+    this.flameTexture.dispose()
     this.sharedGeometries = []
     this.root.removeFromParent()
   }
 
   private buildFrames(anchors: NicheAnchor[]): void {
-    const woodGeo = new THREE.BoxGeometry(0.44, 0.6, 0.045)
-    woodGeo.translate(0, 0.02, 0.01)
-    const insetGeo = new THREE.BoxGeometry(0.3, 0.34, 0.018)
-    insetGeo.translate(0, 0.08, 0.036)
+    const woodGeo = new THREE.BoxGeometry(0.4, 0.52, 0.028)
+    woodGeo.translate(0, 0, 0.02)
+    const insetGeo = new THREE.BoxGeometry(0.31, 0.31, 0.01)
+    insetGeo.translate(0, 0.055, 0.034)
     const woodMat = new THREE.MeshStandardMaterial({
-      color: 0xa56b42,
-      roughness: 0.68,
-      metalness: 0.03,
-      emissive: 0x3a2418,
-      emissiveIntensity: 0.12,
+      color: 0xfffbf6,
+      roughness: 0.58,
+      metalness: 0,
+      emissive: 0xf3ece2,
+      emissiveIntensity: 0.62,
     })
     const insetMat = new THREE.MeshStandardMaterial({
-      color: 0x2c221c,
-      roughness: 0.9,
+      color: 0xc9bfb0,
+      roughness: 0.84,
       metalness: 0,
+      emissive: 0xb3a898,
+      emissiveIntensity: 0.28,
     })
     const count = Math.max(anchors.length, 1)
     const frames = new THREE.InstancedMesh(woodGeo, woodMat, count)
@@ -247,7 +285,7 @@ export class NicheWall {
     const photoMaterial = new THREE.MeshBasicMaterial({ map: silhouetteTexture(item.species) })
     this.ownedMaterials.push(photoMaterial)
     const photo = new THREE.Mesh(this.photoGeo, photoMaterial)
-    photo.position.set(0, 0.08, 0.055)
+    photo.position.set(0, 0.055, 0.046)
     photo.userData = { kind: 'frame', memorialId: item.id, handle: item.handle }
     group.add(photo)
     if (item.has_photo && item.photo_url) {
@@ -259,7 +297,7 @@ export class NicheWall {
     const plateMaterial = new THREE.MeshBasicMaterial({ map: plateTexture })
     this.ownedMaterials.push(plateMaterial)
     const plate = new THREE.Mesh(this.nameGeo, plateMaterial)
-    plate.position.set(0, -0.28, 0.06)
+    plate.position.set(0, -0.155, 0.048)
     plate.userData = { kind: 'nameplate', memorialId: item.id, handle: item.handle }
     group.add(plate)
 
@@ -272,9 +310,9 @@ export class NicheWall {
 
   private createCandle(item: WallItem): CandleView {
     const group = new THREE.Group()
-    group.position.set(0.18, -0.22, 0.07)
+    group.position.set(0.22, -0.18, 0.1)
     const wax = new THREE.MeshStandardMaterial({
-      color: 0xf1d7b4,
+      color: 0xf3e0c4,
       roughness: 0.55,
       metalness: 0.02,
       emissive: 0x000000,
@@ -282,15 +320,23 @@ export class NicheWall {
     })
     this.ownedMaterials.push(wax)
     const body = new THREE.Mesh(this.candleGeo, wax)
-    body.castShadow = false
-    const flameMaterial = new THREE.MeshBasicMaterial({ color: 0xffd27a })
-    this.ownedMaterials.push(flameMaterial)
-    const flame = new THREE.Mesh(this.flameGeo, flameMaterial)
-    flame.position.y = 0.1
+    const wick = new THREE.Mesh(this.wickGeo, this.wickMat)
+    wick.position.y = 0.115
+    const flame = new THREE.Group()
+    flame.position.y = 0.12
     flame.visible = false
+    flame.renderOrder = 2
+    const outer = new THREE.Mesh(this.flameOuterGeo, this.flameOuterMat)
+    outer.position.y = 0.11
+    const inner = new THREE.Mesh(this.flameInnerGeo, this.flameInnerMat)
+    inner.position.y = 0.1
+    const halo = createGlowSprite(this.flameGlow, 0.78)
+    halo.position.y = 0.16
+    flame.add(outer, inner, halo)
     const hit = new THREE.Mesh(this.hitGeo, this.hitMaterial)
+    hit.position.y = 0.16
     hit.userData = { kind: 'candle', memorialId: item.id, handle: item.handle }
-    group.add(body, flame, hit)
+    group.add(body, wick, flame, hit)
     group.userData = { kind: 'candle', memorialId: item.id, handle: item.handle }
     return {
       memorialId: item.id,

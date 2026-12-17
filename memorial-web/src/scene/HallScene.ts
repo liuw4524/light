@@ -2,10 +2,13 @@ import * as THREE from 'three'
 import { fetchWall } from '../api/client.ts'
 import { setCurrentFloor } from '../state/index.ts'
 import { AvatarController } from './AvatarController.ts'
-import { mountCourtyardProps } from './courtyardProps.ts'
+import { lampPosts } from './courtyardPlan.ts'
+import { disposeCourtyardProps, mountCourtyardProps } from './courtyardProps.ts'
+import { createGlowMaterial, createGlowSprite, createRadialTexture } from './glowSprite.ts'
 import { HallShell } from './HallShell.ts'
 import { NicheWall } from './NicheWall.ts'
 import { buildNicheLayout, DEFAULT_FLOOR_CAPACITY, type HallLayout } from './nicheLayout.ts'
+import { SnowField } from './snowField.ts'
 
 export interface HallSceneOptions {
   floor?: number
@@ -14,7 +17,7 @@ export interface HallSceneOptions {
 }
 
 /**
- * 1 楼纪念廊：建筑壳、壁龛墙、点击行走。
+ * 1 楼夜间庭院：星空、飘雪、木屋和拍立得墙。
  * 网络请求只经过 src/api。
  */
 export class HallScene {
@@ -27,6 +30,8 @@ export class HallScene {
   private readonly nicheWall: NicheWall
   private readonly avatar: AvatarController
   private readonly props = new THREE.Group()
+  private readonly sky = new THREE.Group()
+  private readonly snow: SnowField
   private readonly timer = new THREE.Timer()
   private readonly raycaster = new THREE.Raycaster()
   private readonly pointer = new THREE.Vector2()
@@ -52,24 +57,25 @@ export class HallScene {
     this.onWallStatus = options.onWallStatus
 
     this.scene = new THREE.Scene()
-    this.scene.background = new THREE.Color(0x243447)
-    this.scene.fog = new THREE.Fog(0x243447, 24, 72)
+    this.scene.background = new THREE.Color(0x241450)
+    this.scene.fog = new THREE.Fog(0x2a1658, 20, 54)
 
-    this.camera = new THREE.PerspectiveCamera(48, 1, 0.1, 180)
+    this.camera = new THREE.PerspectiveCamera(50, 1, 0.1, 180)
     this.renderer = new THREE.WebGLRenderer({ antialias: true })
     this.renderer.outputColorSpace = THREE.SRGBColorSpace
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping
-    this.renderer.toneMappingExposure = 1.05
+    this.renderer.toneMappingExposure = 1
     this.renderer.shadowMap.enabled = true
     this.renderer.shadowMap.type = THREE.PCFShadowMap
-    this.renderer.domElement.setAttribute('aria-label', '爪迹纪念廊')
+    this.renderer.domElement.setAttribute('aria-label', '爪迹一楼庭院')
     this.renderer.domElement.style.touchAction = 'none'
     container.appendChild(this.renderer.domElement)
 
-    this.addLights()
-    this.addStars()
-
     this.layout = buildNicheLayout(DEFAULT_FLOOR_CAPACITY)
+    this.addNightLights(this.layout)
+    this.addSky()
+    this.snow = new SnowField()
+    this.scene.add(this.snow.points)
     this.shell = new HallShell(this.layout)
     this.scene.add(this.shell.object)
 
@@ -121,9 +127,13 @@ export class HallScene {
     this.renderer.domElement.removeEventListener('contextmenu', this.onContextMenu)
     this.renderer.domElement.removeEventListener('wheel', this.onWheel)
     this.timer.disconnect()
+    this.props.userData.disposed = true
+    disposeCourtyardProps(this.props)
     this.shell.dispose()
     this.nicheWall.dispose()
     this.avatar.dispose()
+    this.snow.dispose()
+    this.disposeSky()
     this.props.removeFromParent()
     this.renderer.dispose()
     this.renderer.domElement.remove()
@@ -147,6 +157,7 @@ export class HallScene {
         this.nicheWall.mount(this.layout)
         this.avatar.setLayout(this.layout)
         this.publish(this.layout)
+        void mountCourtyardProps(this.props, this.layout)
       }
       this.nicheWall.setItems(wall.items)
       this.onWallStatus?.(null)
@@ -160,71 +171,102 @@ export class HallScene {
     }
   }
 
-  private addLights(): void {
-    const hemisphere = new THREE.HemisphereLight(0xd5e2f2, 0x8d6a45, 0.72)
+  private addNightLights(layout: HallLayout): void {
+    const hemisphere = new THREE.HemisphereLight(0x6a78c8, 0x2a1a14, 0.22)
     this.scene.add(hemisphere)
 
-    const ambient = new THREE.AmbientLight(0xf4eadf, 0.38)
+    const ambient = new THREE.AmbientLight(0x2a2458, 0.08)
     this.scene.add(ambient)
 
-    const directional = new THREE.DirectionalLight(0xffe4c4, 2.6)
-    directional.position.set(6, 14, 16)
-    directional.castShadow = true
-    directional.shadow.mapSize.set(2048, 2048)
-    directional.shadow.bias = -0.00035
-    const shadowCamera = directional.shadow.camera
+    const moon = new THREE.DirectionalLight(0xb7c6ff, 0.38)
+    moon.position.set(-8, 18, layout.plaza.z + 10)
+    moon.castShadow = true
+    moon.shadow.mapSize.set(2048, 2048)
+    moon.shadow.bias = -0.0004
+    moon.shadow.radius = 2
+    const shadowCamera = moon.shadow.camera
     if (shadowCamera instanceof THREE.OrthographicCamera) {
       shadowCamera.near = 0.5
-      shadowCamera.far = 52
-      shadowCamera.left = -18
-      shadowCamera.right = 18
-      shadowCamera.top = 18
-      shadowCamera.bottom = -18
+      shadowCamera.far = 48
+      shadowCamera.left = -16
+      shadowCamera.right = 16
+      shadowCamera.top = 16
+      shadowCamera.bottom = -16
       shadowCamera.updateProjectionMatrix()
     }
-    directional.target.position.set(0, 1.4, 1)
-    this.scene.add(directional)
-    this.scene.add(directional.target)
+    moon.target.position.set(0, 0.4, layout.plaza.z)
+    this.scene.add(moon)
+    this.scene.add(moon.target)
 
-    const court = new THREE.PointLight(0xffc48a, 7, 18, 2)
-    court.position.set(0, 3.4, 8)
-    this.scene.add(court)
+    const treeLight = new THREE.PointLight(0xffb36a, 14, 18, 2)
+    treeLight.position.set(layout.plaza.x, 2.8, layout.plaza.z)
+    this.scene.add(treeLight)
 
-    const eave = new THREE.PointLight(0xffd2a4, 5, 14, 2)
-    eave.position.set(0, 3.15, 1.4)
-    this.scene.add(eave)
+    for (const lamp of lampPosts(layout)) {
+      const light = new THREE.PointLight(0xffc27a, 6.5, 9, 2)
+      light.position.set(lamp.x, 2.25, lamp.z)
+      this.scene.add(light)
+    }
+
+    const wall = layout.walls[0]
+    const washZ = wall ? wall.z + layout.wallThickness / 2 + 2.1 : layout.plaza.z
+    for (const side of [-1, 1]) {
+      const wash = new THREE.PointLight(0xffc99a, 5.5, 9, 2)
+      wash.position.set(side * 4.4, 2.15, washZ)
+      this.scene.add(wash)
+    }
+
+    const entry = new THREE.PointLight(0xffc9a2, 9, 14, 2)
+    entry.position.set(0, 2.2, layout.spawn.z + 2.8)
+    this.scene.add(entry)
   }
 
-  private addStars(): void {
-    const count = 160
-    const positions = new Float32Array(count * 3)
-    let seed = 2068
-    const random = (): number => {
-      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0
-      return seed / 4294967296
-    }
-
-    for (let index = 0; index < count; index += 1) {
-      const theta = random() * Math.PI * 2
-      const lift = 0.2 + random() * 0.8
-      const radius = 46 + random() * 20
-      positions[index * 3] = Math.cos(theta) * radius
-      positions[index * 3 + 1] = 10 + lift * 32
-      positions[index * 3 + 2] = Math.sin(theta) * radius
-    }
-
-    const geometry = new THREE.BufferGeometry()
-    geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3))
-    const stars = new THREE.Points(
-      geometry,
-      new THREE.PointsMaterial({
-        color: 0xf7f2e8,
-        size: 0.15,
-        sizeAttenuation: true,
+  private addSky(): void {
+    this.sky.name = 'night-sky'
+    const dome = new THREE.Mesh(
+      new THREE.SphereGeometry(96, 28, 20),
+      new THREE.MeshBasicMaterial({
+        map: createSkyTexture(),
+        side: THREE.BackSide,
+        fog: false,
+        depthWrite: false,
       }),
     )
-    stars.name = 'night-stars'
-    this.scene.add(stars)
+    dome.name = 'sky-dome'
+    dome.frustumCulled = false
+    this.sky.add(dome)
+    this.sky.add(createStarField(360, 0.12, 0xf7f4ee))
+    this.sky.add(createStarField(48, 0.28, 0xfff6dd))
+
+    const glowTexture = createRadialTexture()
+    const moonGlow = createGlowSprite(createGlowMaterial(glowTexture, 0xd5d0f2, 0.42), 11)
+    moonGlow.position.set(9.5, 22, -8)
+    const moon = createGlowSprite(createGlowMaterial(glowTexture, 0xfff4d8, 1), 3.1)
+    moon.position.copy(moonGlow.position)
+    this.sky.add(moonGlow, moon)
+    this.scene.add(this.sky)
+  }
+
+  private disposeSky(): void {
+    const seen = new Set<THREE.Material | THREE.Texture>()
+    this.sky.traverse((child) => {
+      const geometry = 'geometry' in child && child.geometry instanceof THREE.BufferGeometry ? child.geometry : null
+      geometry?.dispose()
+      const material = 'material' in child ? child.material : null
+      const list = Array.isArray(material) ? material : material ? [material] : []
+      for (const entry of list) {
+        if (seen.has(entry)) {
+          continue
+        }
+        seen.add(entry)
+        if (entry.map && !seen.has(entry.map)) {
+          seen.add(entry.map)
+          entry.map.dispose()
+        }
+        entry.dispose()
+      }
+    })
+    this.sky.removeFromParent()
   }
 
   private readonly handleResize = (): void => {
@@ -349,6 +391,26 @@ export class HallScene {
           }
         },
         candleLit: (id: number) => scene.nicheWall.isCandleLit(id),
+        place: (x: number, z: number) => {
+          scene.avatar.walkTo(new THREE.Vector3(x, 0, z))
+        },
+        zoom: (delta: number) => {
+          scene.avatar.applyZoom(delta)
+        },
+        frame: (yaw: number, pitch: number, distance: number) => {
+          scene.avatar.frame(yaw, pitch, distance)
+          scene.avatar.writeCamera(scene.camera, 1)
+          scene.renderer.render(scene.scene, scene.camera)
+        },
+        step: (frames: number) => {
+          const dt = 1 / 60
+          const count = Math.max(0, Math.min(frames, 600))
+          for (let index = 0; index < count; index += 1) {
+            scene.avatar.update(dt)
+            scene.avatar.writeCamera(scene.camera, dt)
+          }
+          scene.renderer.render(scene.scene, scene.camera)
+        },
       },
     })
   }
@@ -362,9 +424,70 @@ export class HallScene {
     const dt = Math.min(this.timer.getDelta(), 0.05)
     this.avatar.update(dt)
     this.avatar.writeCamera(this.camera, dt)
-    this.nicheWall.update(this.timer.getElapsed())
+    const elapsed = this.timer.getElapsed()
+    this.snow.update(dt, elapsed, this.avatar.object.position.x, this.avatar.object.position.z)
+    this.nicheWall.update(elapsed)
     this.renderer.render(this.scene, this.camera)
   }
+}
+
+function createSkyTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas')
+  canvas.width = 16
+  canvas.height = 512
+  const ctx = canvas.getContext('2d')
+  const texture = new THREE.CanvasTexture(canvas)
+  texture.colorSpace = THREE.SRGBColorSpace
+  if (!ctx) {
+    return texture
+  }
+
+  const gradient = ctx.createLinearGradient(0, 0, 0, 512)
+  gradient.addColorStop(0, '#140c3a')
+  gradient.addColorStop(0.24, '#2a1468')
+  gradient.addColorStop(0.5, '#43207e')
+  gradient.addColorStop(0.74, '#5a3488')
+  gradient.addColorStop(1, '#2c1848')
+  ctx.fillStyle = gradient
+  ctx.fillRect(0, 0, 16, 512)
+  texture.needsUpdate = true
+  return texture
+}
+
+function createStarField(count: number, size: number, color: number): THREE.Points {
+  const positions = new Float32Array(count * 3)
+  let seed = 2068 + count
+  const random = (): number => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0
+    return seed / 4294967296
+  }
+
+  for (let index = 0; index < count; index += 1) {
+    const theta = random() * Math.PI * 2
+    const lift = random()
+    const radius = 42 + random() * 28
+    positions[index * 3] = Math.cos(theta) * radius * (0.35 + lift)
+    positions[index * 3 + 1] = 8 + lift * 36
+    positions[index * 3 + 2] = Math.sin(theta) * radius
+  }
+
+  const geometry = new THREE.BufferGeometry()
+  geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3))
+  const stars = new THREE.Points(
+    geometry,
+    new THREE.PointsMaterial({
+      color,
+      size,
+      sizeAttenuation: true,
+      fog: false,
+      transparent: true,
+      opacity: 0.95,
+    }),
+  )
+  stars.name = 'night-stars'
+  stars.frustumCulled = false
+  stars.raycast = () => {}
+  return stars
 }
 
 function hasKind(object: THREE.Object3D, kind: string): boolean {

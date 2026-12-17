@@ -34,6 +34,13 @@ export interface HallCourt {
   maxZ: number
 }
 
+export interface HallPlaza {
+  x: number
+  z: number
+  radius: number
+  trunk: number
+}
+
 export interface HallLayout {
   capacity: number
   anchors: NicheAnchor[]
@@ -53,6 +60,7 @@ export interface HallLayout {
   doorHeight: number
   bounds: HallBounds
   court: HallCourt
+  plaza: HallPlaza
   walls: WallPlane[]
   spawn: THREE.Vector3
 }
@@ -179,6 +187,12 @@ export function buildNicheLayout(capacity: number = DEFAULT_FLOOR_CAPACITY): Hal
     minZ: northEnd,
     maxZ: court.maxZ - 0.35,
   }
+  const plaza: HallPlaza = {
+    x: 0,
+    z: southFace + 5.9,
+    radius: 3.35,
+    trunk: 1.15,
+  }
 
   return {
     capacity: safeCapacity,
@@ -199,8 +213,9 @@ export function buildNicheLayout(capacity: number = DEFAULT_FLOOR_CAPACITY): Hal
     doorHeight: DOOR_HEIGHT,
     bounds,
     court,
+    plaza,
     walls,
-    spawn: new THREE.Vector3(0, 0, southFace + 4.15),
+    spawn: new THREE.Vector3(0, 0, Math.min(plaza.z + 3.2, bounds.maxZ - 0.45)),
   }
 }
 
@@ -222,11 +237,25 @@ export function clampWalkPoint(point: { x: number; z: number }, layout: HallLayo
     z = Math.abs(z - south) <= Math.abs(z - north) ? south : north
   }
 
+  const dx = x - layout.plaza.x
+  const dz = z - layout.plaza.z
+  const dist = Math.hypot(dx, dz)
+  if (dist < layout.plaza.trunk) {
+    if (dist < 0.0001) {
+      x = layout.plaza.x + layout.plaza.trunk
+    } else {
+      const scale = layout.plaza.trunk / dist
+      x = layout.plaza.x + dx * scale
+      z = layout.plaza.z + dz * scale
+    }
+  }
+
   return { x, y: 0, z }
 }
 
 /**
  * 隔墙只在门洞可穿行。先收到中线，再逐道穿过门洞，最后走向落点。
+ * 广场中心的树干会把直线拨到一侧。
  */
 export function buildWalkRoute(
   from: { x: number; z: number },
@@ -258,5 +287,51 @@ export function buildWalkRoute(
   }
 
   points.push(goal)
-  return points
+  return routeAroundPlaza(from, points, layout)
+}
+
+function segmentHitsCircle(
+  from: { x: number; z: number },
+  to: { x: number; z: number },
+  centerX: number,
+  centerZ: number,
+  radius: number,
+): boolean {
+  const abx = to.x - from.x
+  const abz = to.z - from.z
+  const len2 = abx * abx + abz * abz
+  if (len2 < 1e-8) {
+    return Math.hypot(from.x - centerX, from.z - centerZ) < radius
+  }
+
+  const t = Math.min(1, Math.max(0, ((centerX - from.x) * abx + (centerZ - from.z) * abz) / len2))
+  const dx = from.x + abx * t - centerX
+  const dz = from.z + abz * t - centerZ
+  return dx * dx + dz * dz < radius * radius
+}
+
+/** 圣诞树树干占着广场中心，走路从东侧或西侧绕过去。 */
+function routeAroundPlaza(
+  from: { x: number; z: number },
+  points: WalkPoint[],
+  layout: HallLayout,
+): WalkPoint[] {
+  const routed: WalkPoint[] = []
+  let cursor = { x: from.x, z: from.z }
+  for (const point of points) {
+    if (segmentHitsCircle(cursor, point, layout.plaza.x, layout.plaza.z, layout.plaza.trunk)) {
+      const side = Math.abs(cursor.x + point.x) < 0.3 ? 1 : Math.sign(cursor.x + point.x)
+      const signed = side === 0 ? 1 : side
+      const pad = layout.plaza.trunk + 0.55
+      const south = { x: layout.plaza.x + signed * pad, z: layout.plaza.z + pad }
+      const north = { x: layout.plaza.x + signed * pad, z: layout.plaza.z - pad }
+      const bends = cursor.z >= point.z ? [south, north] : [north, south]
+      for (const bend of bends) {
+        routed.push(clampWalkPoint(bend, layout))
+      }
+    }
+    routed.push(point)
+    cursor = point
+  }
+  return routed
 }

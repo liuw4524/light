@@ -60,4 +60,28 @@ const route = buildWalkRoute({ x: 0, z: layout.spawn.z }, { x: 2, z: -5 }, layou
 assert.ok(route.length >= 2)
 assert.ok(route.some((point) => Math.abs(point.x) < 0.2 && point.z < 0))
 
+assert.ok(layout.spawn.z > layout.plaza.z)
+assert.ok(layout.spawn.z < layout.court.maxZ)
+let cursor = { x: 0, z: layout.spawn.z }
+for (const point of route) {
+  assert.ok(segmentClearance(cursor, point, layout.plaza.x, layout.plaza.z) >= layout.plaza.trunk - 0.04)
+  cursor = point
+}
+
 console.log(`壁龛锚点 ${layout.anchors.length} 个，单层容量 ${layout.capacity}，前院正面 ${front.length} 个`)
+
+function segmentClearance(
+  from: { x: number; z: number },
+  to: { x: number; z: number },
+  centerX: number,
+  centerZ: number,
+): number {
+  const abx = to.x - from.x
+  const abz = to.z - from.z
+  const len2 = abx * abx + abz * abz
+  if (len2 < 1e-8) {
+    return Math.hypot(from.x - centerX, from.z - centerZ)
+  }
+  const t = Math.min(1, Math.max(0, ((centerX - from.x) * abx + (centerZ - from.z) * abz) / len2))
+  return Math.hypot(from.x + abx * t - centerX, from.z + abz * t - centerZ)
+}
