@@ -2,6 +2,8 @@ import * as THREE from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import {
   buildWalkRoute,
+  cameraPullScale,
+  isInsideHouse,
   type HallLayout,
   type WalkPoint,
 } from './nicheLayout.ts'
@@ -165,7 +167,10 @@ export class AvatarController {
       this.desiredCamera.y = 0.7
     }
 
-    const blend = 1 - Math.exp(-12 * dt)
+    this.keepCameraOutside(horizontal)
+
+    const inside = isInsideHouse(camera.position.x, camera.position.z, this.layout.houses)
+    const blend = inside ? 1 : 1 - Math.exp(-12 * dt)
     camera.position.lerp(this.desiredCamera, blend)
     if (camera.position.y < 0.7) {
       camera.position.y = 0.7
@@ -177,6 +182,39 @@ export class AvatarController {
       this.object.position.z - Math.cos(this.lookYaw) * 1.15,
     )
     camera.lookAt(this.cameraTarget)
+  }
+
+  private keepCameraOutside(horizontal: number): void {
+    const houses = this.layout.houses
+    const clear = (x: number, z: number): boolean =>
+      cameraPullScale(this.object.position.x, this.object.position.z, x, z, houses) > 0.98
+    if (clear(this.desiredCamera.x, this.desiredCamera.z)) {
+      return
+    }
+
+    const y = this.desiredCamera.y
+    for (const offset of [0.9, -0.9, 1.45, -1.45, 2.2, -2.2]) {
+      const yaw = this.lookYaw + offset
+      const x = this.object.position.x + Math.sin(yaw) * horizontal
+      const z = this.object.position.z + Math.cos(yaw) * horizontal
+      if (clear(x, z)) {
+        this.desiredCamera.set(x, y, z)
+        return
+      }
+    }
+
+    const pull = cameraPullScale(
+      this.object.position.x,
+      this.object.position.z,
+      this.desiredCamera.x,
+      this.desiredCamera.z,
+      houses,
+    )
+    this.desiredCamera.x = this.object.position.x + (this.desiredCamera.x - this.object.position.x) * pull
+    this.desiredCamera.z = this.object.position.z + (this.desiredCamera.z - this.object.position.z) * pull
+    if (this.desiredCamera.y < 1.2) {
+      this.desiredCamera.y = 1.2
+    }
   }
 
   get isMoving(): boolean {

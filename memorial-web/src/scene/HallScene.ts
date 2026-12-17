@@ -223,9 +223,24 @@ export class HallScene {
     const apron = new THREE.PointLight(0xffb56a, 12, 16, 2)
     apron.position.set(0, 1.7, (layout.plaza.z + layout.spawn.z) / 2)
     this.scene.add(apron)
-    const northYard = new THREE.PointLight(0xffc99a, 9, 16, 2)
-    northYard.position.set(0, 2.8, -1.2)
-    this.scene.add(northYard)
+    for (const x of [-14, -7, 0, 7, 14]) {
+      const yard = new THREE.PointLight(0xffc48a, 12, 20, 2)
+      yard.position.set(x, 3.6, -3.2)
+      this.scene.add(yard)
+      const further = new THREE.PointLight(0xffb56a, 8, 18, 2)
+      further.position.set(x, 3.2, -8)
+      this.scene.add(further)
+    }
+    for (const side of [-1, 1]) {
+      for (const z of [1.2, 8.5]) {
+        const gap = new THREE.PointLight(0xffc99a, 7, 14, 2)
+        gap.position.set(side * 19.6, 3.2, z)
+        this.scene.add(gap)
+      }
+      const outer = new THREE.PointLight(0xffc48a, 14, 20, 2)
+      outer.position.set(side * 30, 3.6, 8.5)
+      this.scene.add(outer)
+    }
   }
 
   private addSky(): void {

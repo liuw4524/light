@@ -254,10 +254,10 @@ async function addPines(parent: THREE.Group, layout: HallLayout, token: number):
   }
 
   const spots = [
-    { x: -28, z: layout.plaza.z + 1.2, rot: 0.4 },
-    { x: 28.4, z: layout.plaza.z - 1.4, rot: 1.1 },
-    { x: -27, z: layout.plaza.z + 6, rot: 0.2 },
-    { x: 27.5, z: layout.spawn.z, rot: -0.4 },
+    { x: -34, z: layout.plaza.z + 5, rot: 0.4 },
+    { x: 35, z: layout.plaza.z - 8, rot: 1.1 },
+    { x: -35, z: layout.plaza.z + 12, rot: 0.2 },
+    { x: 36, z: layout.spawn.z + 3, rot: -0.4 },
   ]
   for (const spot of spots) {
     const pine = template.clone(true)

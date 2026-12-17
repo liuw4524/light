@@ -109,7 +109,7 @@ export class HallShell {
     const earth = new THREE.Mesh(
       this.geo(new THREE.PlaneGeometry(width, depth)),
       this.mat(new THREE.MeshStandardMaterial({
-        color: 0x242018,
+        color: 0x3a3228,
         roughness: 1,
       })),
     )
@@ -184,6 +184,27 @@ export class HallShell {
     curb.raycast = () => {}
     curb.name = 'plaza-curb'
     this.object.add(curb)
+
+    const northHouses = layout.houses.filter((house) => Math.abs(house.courtYaw) < 0.2)
+    if (northHouses.length > 0) {
+      const backZ = Math.min(...northHouses.map((house) => house.z - house.halfZ)) - 4.2
+      const backYard = new THREE.Mesh(
+        this.geo(new THREE.CircleGeometry(18, 40)),
+        this.mat(new THREE.MeshStandardMaterial({
+          color: 0x6a5e52,
+          roughness: 0.86,
+          emissive: 0x2c2218,
+          emissiveIntensity: 0.22,
+        })),
+      )
+      backYard.rotation.x = -Math.PI / 2
+      backYard.position.set(0, 0.016, backZ)
+      backYard.receiveShadow = true
+      backYard.userData = { kind: 'floor' }
+      backYard.name = 'back-yard'
+      this.object.add(backYard)
+      this.floorMeshes.push(backYard)
+    }
   }
 
   private buildHouses(

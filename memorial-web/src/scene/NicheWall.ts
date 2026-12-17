@@ -64,8 +64,8 @@ export class NicheWall {
     this.nameGeo = new THREE.PlaneGeometry(0.3, 0.1)
     this.candleGeo = new THREE.CylinderGeometry(0.03, 0.038, 0.2, 10)
     this.wickGeo = new THREE.CylinderGeometry(0.008, 0.008, 0.03, 6)
-    this.flameOuterGeo = new THREE.ConeGeometry(0.058, 0.24, 10)
-    this.flameInnerGeo = new THREE.ConeGeometry(0.028, 0.13, 8)
+    this.flameOuterGeo = new THREE.ConeGeometry(0.09, 0.38, 10)
+    this.flameInnerGeo = new THREE.ConeGeometry(0.042, 0.22, 8)
     this.hitGeo = new THREE.BoxGeometry(0.2, 0.5, 0.2)
     this.hitMaterial = new THREE.MeshBasicMaterial({
       transparent: true,
@@ -330,7 +330,7 @@ export class NicheWall {
     outer.position.y = 0.11
     const inner = new THREE.Mesh(this.flameInnerGeo, this.flameInnerMat)
     inner.position.y = 0.1
-    const halo = createGlowSprite(this.flameGlow, 0.78)
+    const halo = createGlowSprite(this.flameGlow, 1.15)
     halo.position.y = 0.16
     flame.add(outer, inner, halo)
     const hit = new THREE.Mesh(this.hitGeo, this.hitMaterial)

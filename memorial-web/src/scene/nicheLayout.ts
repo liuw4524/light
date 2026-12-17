@@ -79,15 +79,14 @@ export interface WalkPoint {
   z: number
 }
 
-const PITCH_X = 1.02
-const PITCH_Y = 1.18
-const FRONT_PITCH = 1.32
+const PITCH_X = 1.32
+const PITCH_Y = 1.22
+const SPARSE_ROWS = 2
 const BASE_Y = 1.58
 const WALL_HEIGHT = 4.7
 const UP = new THREE.Vector3(0, 1, 0)
 
 const NORTH_Z = 1.55
-const NORTH_HALF_X = 3.4
 const NORTH_HALF_Z = 2.2
 const FLANK_X = 23.2
 const FLANK_HALF_X = 2.2
@@ -148,14 +147,14 @@ function buildHouses(): YardHouse[] {
     north.push({
       x: index * 7.05,
       z: NORTH_Z,
-      halfX: NORTH_HALF_X,
+      halfX: 3.62,
       halfZ: NORTH_HALF_Z,
       courtYaw: 0,
     })
   }
 
   let flankCount = 6
-  while (flankCount < 40 && budget([...north, ...flankHouses(flankCount)]) < DEFAULT_FLOOR_CAPACITY + 32) {
+  while (flankCount < 80 && budget([...north, ...flankHouses(flankCount)]) < DEFAULT_FLOOR_CAPACITY + 32) {
     flankCount += 1
   }
   return [...north, ...flankHouses(flankCount)]
@@ -173,10 +172,8 @@ function budget(houses: YardHouse[]): number {
   let total = 0
   for (const house of houses) {
     const length = faceLength(house, house.courtYaw)
-    const frontRows = Math.abs(house.courtYaw) < 0.2 && Math.abs(house.x) < 18 ? 2 : 3
-    const frontPitch = frontRows === 2 ? FRONT_PITCH : PITCH_X
-    total += slotsOnFace(length, frontPitch, frontRows)
-    total += slotsOnFace(length, PITCH_X, 3)
+    total += slotsOnFace(length, PITCH_X, SPARSE_ROWS)
+    total += slotsOnFace(length, PITCH_X, SPARSE_ROWS)
   }
   return total
 }
@@ -186,16 +183,14 @@ function buildFaces(houses: YardHouse[]): FacePlan[] {
   for (const house of houses) {
     const length = faceLength(house, house.courtYaw)
     const towardCourt = Math.abs(house.courtYaw) < 0.2 && Math.abs(house.x) < 18
-    const frontRows = towardCourt ? 2 : 3
-    const frontPitch = towardCourt ? FRONT_PITCH : PITCH_X
     const courtOffset = faceOffset(house, house.courtYaw)
     faces.push({
       x: house.x + Math.sin(house.courtYaw) * courtOffset,
       z: house.z + Math.cos(house.courtYaw) * courtOffset,
       yaw: house.courtYaw,
       length,
-      rows: frontRows,
-      pitch: frontPitch,
+      rows: SPARSE_ROWS,
+      pitch: PITCH_X,
       priority: towardCourt ? (Math.abs(house.x) < 0.1 ? 0 : 1) : 2,
       sort: Math.abs(house.x) + Math.abs(house.z - 9),
     })
@@ -206,7 +201,7 @@ function buildFaces(houses: YardHouse[]): FacePlan[] {
       z: house.z + Math.cos(outerYaw) * outerOffset,
       yaw: outerYaw,
       length,
-      rows: 3,
+      rows: SPARSE_ROWS,
       pitch: PITCH_X,
       priority: 3,
       sort: Math.abs(house.x) + Math.abs(house.z - 9),
@@ -287,18 +282,25 @@ export function buildNicheLayout(capacity: number = DEFAULT_FLOOR_CAPACITY): Hal
     minZ: 4.15,
     maxZ: 16.2,
   }
-  const lastFlank = FLANK_Z0 - 39 * FLANK_SPACING
+  let houseMinZ = 0
+  let houseMinX = 0
+  let houseMaxX = 0
+  for (const house of houses) {
+    houseMinZ = Math.min(houseMinZ, house.z - house.halfZ)
+    houseMinX = Math.min(houseMinX, house.x - house.halfX)
+    houseMaxX = Math.max(houseMaxX, house.x + house.halfX)
+  }
   const bounds: HallBounds = {
-    minX: -30,
-    maxX: 30,
-    minZ: lastFlank - 8,
+    minX: houseMinX - 8,
+    maxX: houseMaxX + 8,
+    minZ: houseMinZ - 14,
     maxZ: 20,
   }
 
   return {
     capacity: safeCapacity,
     anchors,
-    rows: 3,
+    rows: SPARSE_ROWS,
     sideColumns: 8,
     pitchX: PITCH_X,
     pitchY: PITCH_Y,
@@ -372,6 +374,103 @@ export function clampWalkPoint(point: { x: number; z: number }, layout: HallLayo
   }
 
   return { x, y: 0, z }
+}
+
+/**
+ * 跟随镜头若会穿进木屋，就停在墙外。返回 0 到 1，1 表示原位置可用。
+ */
+export function cameraPullScale(
+  ax: number,
+  az: number,
+  bx: number,
+  bz: number,
+  houses: readonly YardHouse[],
+): number {
+  const travel = Math.hypot(bx - ax, bz - az)
+  if (travel < 0.05) {
+    return 1
+  }
+  const backup = 1.35 / travel
+  let limit = 1
+  for (const house of houses) {
+    const entry = segmentEntryT(
+      ax,
+      az,
+      bx,
+      bz,
+      house.x - house.halfX - 0.2,
+      house.x + house.halfX + 0.2,
+      house.z - house.halfZ - 0.2,
+      house.z + house.halfZ + 0.2,
+    )
+    if (entry === null) {
+      continue
+    }
+    const stop = entry <= 0 ? 0.02 : Math.max(0.02, entry - backup)
+    if (stop < limit) {
+      limit = stop
+    }
+  }
+  return limit
+}
+
+export function isInsideHouse(x: number, z: number, houses: readonly YardHouse[]): boolean {
+  for (const house of houses) {
+    if (
+      x > house.x - house.halfX - 0.15 &&
+      x < house.x + house.halfX + 0.15 &&
+      z > house.z - house.halfZ - 0.15 &&
+      z < house.z + house.halfZ + 0.15
+    ) {
+      return true
+    }
+  }
+  return false
+}
+
+function segmentEntryT(
+  ax: number,
+  az: number,
+  bx: number,
+  bz: number,
+  minX: number,
+  maxX: number,
+  minZ: number,
+  maxZ: number,
+): number | null {
+  const dx = bx - ax
+  const dz = bz - az
+  let t0 = 0
+  let t1 = 1
+  const clip = (p: number, q: number): boolean => {
+    if (Math.abs(p) < 1e-8) {
+      return q >= 0
+    }
+    const r = q / p
+    if (p < 0) {
+      if (r > t1) {
+        return false
+      }
+      if (r > t0) {
+        t0 = r
+      }
+    } else {
+      if (r < t0) {
+        return false
+      }
+      if (r < t1) {
+        t1 = r
+      }
+    }
+    return true
+  }
+  if (!clip(-dx, ax - minX) || !clip(dx, maxX - ax) || !clip(-dz, az - minZ) || !clip(dz, maxZ - az)) {
+    return null
+  }
+  if (t1 < 0 || t0 > 1) {
+    return null
+  }
+  return t0 < 0 ? 0 : t0
 }
 
 function segmentHitsAabb(

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { buildNicheLayout, buildWalkRoute, clampWalkPoint, DEFAULT_FLOOR_CAPACITY } from '../src/scene/nicheLayout.ts'
+import { buildNicheLayout, buildWalkRoute, cameraPullScale, clampWalkPoint, DEFAULT_FLOOR_CAPACITY } from '../src/scene/nicheLayout.ts'
 
 const layout = buildNicheLayout()
 assert.equal(DEFAULT_FLOOR_CAPACITY, 2068)
@@ -86,6 +86,13 @@ for (const point of around) {
   assert.ok(segmentClearance(cursor, point, layout.plaza.x, layout.plaza.z) >= layout.plaza.trunk - 0.04)
   cursor = point
 }
+
+const behindZ = -3.4
+const cameraZ = behindZ + 6.6
+const pull = cameraPullScale(0, behindZ, 0, cameraZ, layout.houses)
+const clearedZ = behindZ + pull * (cameraZ - behindZ)
+const northFace = centerHouse.z - centerHouse.halfZ
+assert.ok(clearedZ < northFace - 0.6, `屋后镜头仍会穿进木屋：${clearedZ}`)
 
 const route = buildWalkRoute({ x: 0, z: layout.spawn.z }, { x: 2.2, z: layout.plaza.z - 1 }, layout)
 assert.ok(route.length >= 1)
