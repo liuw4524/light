@@ -26,7 +26,7 @@ export class AvatarController {
   private layout: HallLayout
   private route: WalkPoint[] = []
   private routeIndex = 0
-  private lookYaw = 0.04
+  private lookYaw = -0.62
   private lookPitch = 0.46
   private distance = 7.4
   private bob = 0

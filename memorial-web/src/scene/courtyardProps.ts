@@ -96,17 +96,39 @@ function addChristmasTree(parent: THREE.Group, layout: HallLayout, bag: PropBag)
   trunk.castShadow = true
   group.add(trunk)
 
-  const tiers = [
-    { y: 1.2, radius: 1.28, height: 1.5 },
-    { y: 2.15, radius: 0.98, height: 1.28 },
-    { y: 3.0, radius: 0.68, height: 1.12 },
-    { y: 3.72, radius: 0.4, height: 0.86 },
-  ]
-  for (const tier of tiers) {
-    const cone = new THREE.Mesh(geo(bag, new THREE.ConeGeometry(tier.radius, tier.height, 10)), leaf)
-    cone.position.y = tier.y
+  const foliage = new THREE.Group()
+  foliage.name = 'tree-foliage'
+  const branch = geo(bag, new THREE.ConeGeometry(0.42, 1.15, 7))
+  for (let index = 0; index < 28; index += 1) {
+    const t = index / 28
+    const y = 0.85 + t * 3.15
+    const ring = 1.15 * (1 - t * 0.55)
+    const angle = index * 2.399
+    const cone = new THREE.Mesh(branch, leaf)
+    cone.position.set(Math.cos(angle) * ring * 0.85, y, Math.sin(angle) * ring * 0.85)
+    cone.rotation.z = Math.cos(angle) * 0.9
+    cone.rotation.x = Math.sin(angle) * 0.75
     cone.castShadow = true
-    group.add(cone)
+    foliage.add(cone)
+  }
+  group.add(foliage)
+
+  const ornamentGeo = geo(bag, new THREE.SphereGeometry(0.09, 8, 8))
+  const ornamentColors = [0xc4473a, 0xf2d48a, 0xefe7d8, 0xd4724a]
+  const ornaments = ornamentColors.map((color) => mat(bag, new THREE.MeshStandardMaterial({
+    color,
+    roughness: 0.35,
+    emissive: color,
+    emissiveIntensity: 0.25,
+  })))
+  for (let index = 0; index < 16; index += 1) {
+    const t = index / 16
+    const y = 1.05 + t * 2.7
+    const ring = 0.85 * (1 - t * 0.6)
+    const angle = index * 2.1
+    const ball = new THREE.Mesh(ornamentGeo, ornaments[index % ornaments.length] ?? ornaments[0]!)
+    ball.position.set(Math.cos(angle) * ring, y, Math.sin(angle) * ring)
+    foliage.add(ball)
   }
 
   const glowTexture = createRadialTexture()

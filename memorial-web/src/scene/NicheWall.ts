@@ -60,8 +60,8 @@ export class NicheWall {
     this.glow = new THREE.PointLight(0xffb15a, 0, 3.2, 2)
     this.glow.position.set(0, 1.4, 1)
     this.root.add(this.glow)
-    this.photoGeo = new THREE.PlaneGeometry(0.28, 0.28)
-    this.nameGeo = new THREE.PlaneGeometry(0.3, 0.1)
+    this.photoGeo = new THREE.PlaneGeometry(0.5, 0.5)
+    this.nameGeo = new THREE.PlaneGeometry(0.52, 0.14)
     this.candleGeo = new THREE.CylinderGeometry(0.03, 0.038, 0.2, 10)
     this.wickGeo = new THREE.CylinderGeometry(0.008, 0.008, 0.03, 6)
     this.flameOuterGeo = new THREE.ConeGeometry(0.09, 0.38, 10)
@@ -221,10 +221,10 @@ export class NicheWall {
   }
 
   private buildFrames(anchors: NicheAnchor[]): void {
-    const woodGeo = new THREE.BoxGeometry(0.36, 0.46, 0.028)
+    const woodGeo = new THREE.BoxGeometry(0.66, 0.84, 0.028)
     woodGeo.translate(0, 0, 0.02)
-    const insetGeo = new THREE.BoxGeometry(0.28, 0.28, 0.01)
-    insetGeo.translate(0, 0.05, 0.034)
+    const insetGeo = new THREE.BoxGeometry(0.5, 0.5, 0.01)
+    insetGeo.translate(0, 0.12, 0.034)
     const woodMat = new THREE.MeshStandardMaterial({
       color: 0xfffbf6,
       roughness: 0.58,
@@ -285,7 +285,7 @@ export class NicheWall {
     const photoMaterial = new THREE.MeshBasicMaterial({ map: silhouetteTexture(item.species) })
     this.ownedMaterials.push(photoMaterial)
     const photo = new THREE.Mesh(this.photoGeo, photoMaterial)
-    photo.position.set(0, 0.05, 0.046)
+    photo.position.set(0, 0.12, 0.046)
     photo.userData = { kind: 'frame', memorialId: item.id, handle: item.handle }
     group.add(photo)
     if (item.has_photo && item.photo_url) {
@@ -297,7 +297,7 @@ export class NicheWall {
     const plateMaterial = new THREE.MeshBasicMaterial({ map: plateTexture })
     this.ownedMaterials.push(plateMaterial)
     const plate = new THREE.Mesh(this.nameGeo, plateMaterial)
-    plate.position.set(0, -0.145, 0.048)
+    plate.position.set(0, -0.28, 0.048)
     plate.userData = { kind: 'nameplate', memorialId: item.id, handle: item.handle }
     group.add(plate)
 
@@ -310,7 +310,7 @@ export class NicheWall {
 
   private createCandle(item: WallItem): CandleView {
     const group = new THREE.Group()
-    group.position.set(0.22, -0.18, 0.1)
+    group.position.set(0.4, -0.32, 0.1)
     const wax = new THREE.MeshStandardMaterial({
       color: 0xf3e0c4,
       roughness: 0.55,

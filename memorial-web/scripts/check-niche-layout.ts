@@ -7,7 +7,7 @@ assert.equal(layout.capacity, 2068)
 assert.equal(layout.anchors.length, 2068)
 assert.ok(layout.anchors.length >= 24)
 assert.notEqual(layout.anchors.length, 24)
-assert.equal(layout.walls.length, 0)
+assert.ok(layout.walls.length >= 2, '大厅里应有一串拱门')
 assert.ok(layout.houses.length >= 5)
 
 const indexes = new Set<string>()
@@ -41,14 +41,14 @@ for (let index = 0; index < layout.anchors.length; index += 1) {
     minGap = Math.min(minGap, anchor.position.distanceTo(next.position))
   }
 }
-assert.ok(minGap > 0.85, `拍立得中心间距过近：${minGap}`)
+assert.ok(minGap > 0.62, `拍立得中心间距过近：${minGap}`)
 
 const first = layout.anchors[0]
 assert.ok(first)
 assert.equal(first.index, 0)
 assert.ok(first.position.z > 2, '最早的壁龛应在朝向庭院的木屋外墙上')
 assert.ok(first.position.y > 1.4 && first.position.y < 2.1, '最早的壁龛应靠近视线高度')
-assert.ok(Math.abs(first.position.x) < 3, '最早的壁龛应靠近庭院中线')
+assert.ok(Math.abs(first.position.x) < 4.2, '最早的壁龛应靠近拱门')
 
 const front = layout.anchors.filter((anchor) => anchor.position.z > 2 && Math.abs(anchor.position.x) < 20)
 assert.ok(front.length >= 24, '朝向庭院的墙面应多于最低验收数量')
@@ -70,16 +70,18 @@ const small = buildNicheLayout(24)
 assert.equal(small.anchors.length, 24)
 assert.equal(small.capacity, 24)
 
-const centerHouse = layout.houses.find((house) => Math.abs(house.x) < 0.1 && house.courtYaw === 0)
-assert.ok(centerHouse)
-const blocked = clampWalkPoint({ x: 0, z: centerHouse.z }, layout)
-assert.ok(
-  Math.abs(blocked.z - centerHouse.z) > centerHouse.halfZ,
-  '北面木屋没有门洞，落点不能停在屋子里',
-)
+const firstWall = layout.walls[0]
+assert.ok(firstWall)
+const pier = layout.houses.find((house) => house.halfX > 2 && Math.abs(house.z - firstWall.z) < 0.2)
+assert.ok(pier)
+const blocked = clampWalkPoint({ x: pier.x, z: pier.z }, layout)
+assert.ok(Math.abs(blocked.x - pier.x) > pier.halfX * 0.5 || Math.abs(blocked.z - pier.z) > pier.halfZ)
+const opening = clampWalkPoint({ x: 0, z: firstWall.z }, layout)
+assert.equal(opening.x, 0, '拱门中间可以站人')
 
-const around = buildWalkRoute({ x: 0, z: layout.spawn.z }, { x: 0, z: centerHouse.z - centerHouse.halfZ - 4 }, layout)
+const around = buildWalkRoute({ x: 0, z: layout.spawn.z }, { x: 0, z: firstWall.z - 8 }, layout)
 assert.ok(around.length >= 2)
+assert.ok(around.some((point) => Math.abs(point.x) < 0.2 && point.z < firstWall.z))
 let cursor = { x: 0, z: layout.spawn.z }
 for (const point of around) {
   assert.equal(segmentHitsHouse(cursor, point, layout.houses), false)
@@ -87,12 +89,8 @@ for (const point of around) {
   cursor = point
 }
 
-const behindZ = -3.4
-const cameraZ = behindZ + 6.6
-const pull = cameraPullScale(0, behindZ, 0, cameraZ, layout.houses)
-const clearedZ = behindZ + pull * (cameraZ - behindZ)
-const northFace = centerHouse.z - centerHouse.halfZ
-assert.ok(clearedZ < northFace - 0.6, `屋后镜头仍会穿进木屋：${clearedZ}`)
+const pull = cameraPullScale(pier.x, firstWall.z - 6, pier.x, firstWall.z + 4, layout.houses)
+assert.ok(pull < 0.92, '镜头不该穿进拱门两侧的实墙')
 
 const route = buildWalkRoute({ x: 0, z: layout.spawn.z }, { x: 2.2, z: layout.plaza.z - 1 }, layout)
 assert.ok(route.length >= 1)
