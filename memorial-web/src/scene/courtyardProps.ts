@@ -13,7 +13,7 @@ import {
 } from './hallPlan.ts'
 import { createGlowMaterial, createGlowSprite, createRadialTexture } from './glowSprite.ts'
 import type { HallLayout } from './nicheLayout.ts'
-import { nameplateTexture, silhouetteTexture } from './silhouette.ts'
+import { CJK_FONT, silhouetteTexture } from './silhouette.ts'
 
 const loader = new GLTFLoader()
 
@@ -25,6 +25,7 @@ export type PropPick =
 interface OwnedBag {
   textures: THREE.Texture[]
   materials: THREE.Material[]
+  geometries: THREE.BufferGeometry[]
 }
 
 interface CandleRig {
@@ -93,6 +94,9 @@ export function disposeCourtyardProps(parent: THREE.Group): void {
     for (const material of bag.materials) {
       material.dispose()
     }
+    for (const geometry of bag.geometries) {
+      geometry.dispose()
+    }
   }
   parent.userData.furnishings = undefined
   parent.userData.applyFeature = undefined
@@ -141,7 +145,7 @@ export function isPropCandleLit(parent: THREE.Group, index: number): boolean {
 }
 
 function createBag(parent: THREE.Group): OwnedBag {
-  const bag: OwnedBag = { textures: [], materials: [] }
+  const bag: OwnedBag = { textures: [], materials: [], geometries: [] }
   parent.userData.furnishings = bag
   return bag
 }
@@ -323,90 +327,274 @@ function placeStandingFrame(parent: THREE.Group, template: THREE.Object3D, bag: 
       child.receiveShadow = true
     }
   })
+
+  const photo = findMesh(model, 'Photo')
+  const plate = findMesh(model, 'Nameplate')
+  const photoFace = photo ? addFaceOverlay(photo, bag, 0xd5e3ea, 1) : null
+  const plateFace = plate ? addFaceOverlay(plate, bag, 0xf4ecdf, 1) : null
   tagFrame(model, null)
   parent.add(model)
 
   const photoLoader = new THREE.TextureLoader()
   photoLoader.setCrossOrigin('anonymous')
   let photoToken = 0
+  let photoMap: THREE.Texture | null = null
+  let plateMap: THREE.Texture | null = null
+
+  const drop = (texture: THREE.Texture | null): void => {
+    if (!texture) {
+      return
+    }
+    const index = bag.textures.indexOf(texture)
+    if (index >= 0) {
+      bag.textures.splice(index, 1)
+    }
+    texture.dispose()
+  }
+
+  const showPhoto = (source: CanvasImageSource, width: number, height: number): void => {
+    if (!photoFace) {
+      return
+    }
+    drop(photoMap)
+    photoMap = fittedTexture(source, width, height, '#d5e3ea')
+    bag.textures.push(photoMap)
+    const material = photoFace.material
+    if (material instanceof THREE.MeshBasicMaterial) {
+      material.map = photoMap
+      material.color.set(0xffffff)
+      material.needsUpdate = true
+    }
+    photoFace.visible = true
+  }
 
   const apply = (item: WallItem | null): void => {
     photoToken += 1
     const token = photoToken
     tagFrame(model, item?.id ?? null)
-    const photo = findMesh(model, 'Photo')
-    const plate = findMesh(model, 'Nameplate')
-    if (photo) {
-      const material = basicSurface(photo, bag, 0x95b8cb)
-      if (!item) {
-        material.map = null
-        material.color.set(0x95b8cb)
-        material.needsUpdate = true
-      } else if (item.has_photo && item.photo_url) {
-        material.map = silhouetteTexture(item.species)
-        material.color.set(0xffffff)
-        material.needsUpdate = true
-        photoLoader.load(
-          item.photo_url,
-          (texture) => {
-            if (token !== photoToken) {
-              texture.dispose()
-              return
-            }
-            texture.colorSpace = THREE.SRGBColorSpace
-            texture.anisotropy = 8
-            bag.textures.push(texture)
-            material.map = texture
-            material.color.set(0xffffff)
-            material.needsUpdate = true
-          },
-          undefined,
-          () => {
-            if (token !== photoToken) {
-              return
-            }
-            material.map = silhouetteTexture(item.species)
-            material.needsUpdate = true
-          },
-        )
-      } else {
-        material.map = silhouetteTexture(item.species)
-        material.color.set(0xffffff)
-        material.needsUpdate = true
+    if (!item) {
+      if (photoFace) {
+        photoFace.visible = false
       }
+      if (plateFace) {
+        plateFace.visible = false
+      }
+      drop(photoMap)
+      drop(plateMap)
+      photoMap = null
+      plateMap = null
+      return
     }
-    if (plate) {
-      const material = basicSurface(plate, bag, 0xe7d4b3)
-      if (!item) {
-        material.map = null
-        material.color.set(0xe7d4b3)
-        material.needsUpdate = true
-      } else {
-        const texture = nameplateTexture(item.pet_name, item.species)
-        bag.textures.push(texture)
-        material.map = texture
+
+    const silhouette = silhouetteTexture(item.species)
+    const silhouetteImage = silhouette.image
+    if (silhouetteImage instanceof HTMLCanvasElement) {
+      showPhoto(silhouetteImage, silhouetteImage.width, silhouetteImage.height)
+    }
+    if (item.has_photo && item.photo_url) {
+      photoLoader.load(
+        item.photo_url,
+        (texture) => {
+          const image = texture.image
+          texture.dispose()
+          if (token !== photoToken || !(image instanceof HTMLImageElement)) {
+            return
+          }
+          showPhoto(image, image.naturalWidth || image.width, image.naturalHeight || image.height)
+        },
+        undefined,
+        () => {
+          if (token !== photoToken || !(silhouetteImage instanceof HTMLCanvasElement)) {
+            return
+          }
+          showPhoto(silhouetteImage, silhouetteImage.width, silhouetteImage.height)
+        },
+      )
+    }
+
+    if (plateFace) {
+      drop(plateMap)
+      plateMap = standingNameTexture(item.pet_name)
+      bag.textures.push(plateMap)
+      const material = plateFace.material
+      if (material instanceof THREE.MeshBasicMaterial) {
+        material.map = plateMap
         material.color.set(0xffffff)
         material.needsUpdate = true
       }
+      plateFace.visible = true
     }
   }
 
   parent.userData.applyFeature = apply
 }
 
-function basicSurface(mesh: THREE.Mesh, bag: OwnedBag, color: number): THREE.MeshBasicMaterial {
-  const current = mesh.material
-  if (current instanceof THREE.MeshBasicMaterial && current.userData.owned === true) {
-    return current
-  }
+/** Photo 正面的 UV 只盖住贴图中间一小块，所以改贴一块标准 [0,1] 的面。 */
+function addFaceOverlay(mesh: THREE.Mesh, bag: OwnedBag, color: number, expand: number): THREE.Mesh {
+  const geometry = viewerFaceGeometry(mesh.geometry, 0.0016, expand)
+  bag.geometries.push(geometry)
   const material = new THREE.MeshBasicMaterial({
     color,
-    side: THREE.DoubleSide,
+    side: THREE.FrontSide,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -2,
   })
-  material.userData.owned = true
   bag.materials.push(material)
-  mesh.material = material
-  return material
+  const face = new THREE.Mesh(geometry, material)
+  face.name = `${mesh.name}-face`
+  face.visible = false
+  face.castShadow = false
+  face.raycast = () => {}
+  mesh.add(face)
+  return face
+}
+
+function viewerFaceGeometry(geometry: THREE.BufferGeometry, lift: number, expand: number): THREE.BufferGeometry {
+  const position = geometry.getAttribute('position')
+  const index = geometry.getIndex()
+  const corners: THREE.Vector3[] = []
+  const seen = new Set<string>()
+  const normal = new THREE.Vector3()
+  if (!position || !index) {
+    return new THREE.PlaneGeometry(0.2, 0.2)
+  }
+  for (let triangle = 0; triangle < index.count; triangle += 3) {
+    const ids = [index.getX(triangle), index.getX(triangle + 1), index.getX(triangle + 2)]
+    const verts = ids.map((id) => new THREE.Vector3().fromBufferAttribute(position, id))
+    const edge = verts[1]!.clone().sub(verts[0]!).cross(verts[2]!.clone().sub(verts[0]!))
+    const faceNormal = edge.normalize()
+    if (faceNormal.z > -0.5) {
+      continue
+    }
+    normal.copy(faceNormal)
+    for (const vertex of verts) {
+      const key = vertex.toArray().map((value) => value.toFixed(4)).join(',')
+      if (seen.has(key)) {
+        continue
+      }
+      seen.add(key)
+      corners.push(vertex)
+    }
+  }
+
+  const axisU = new THREE.Vector3(1, 0, 0).addScaledVector(normal, -normal.x)
+  if (axisU.lengthSq() < 1e-8) {
+    axisU.set(1, 0, 0)
+  }
+  axisU.normalize()
+  if (axisU.x < 0) {
+    axisU.negate()
+  }
+  const axisV = new THREE.Vector3().crossVectors(normal, axisU).normalize()
+  if (axisV.y < 0) {
+    axisV.negate()
+  }
+
+  const projected = corners.map((vertex) => {
+    return { vertex, u: vertex.dot(axisU), v: vertex.dot(axisV) }
+  })
+  let minU = Infinity
+  let maxU = -Infinity
+  let minV = Infinity
+  let maxV = -Infinity
+  for (const entry of projected) {
+    minU = Math.min(minU, entry.u)
+    maxU = Math.max(maxU, entry.u)
+    minV = Math.min(minV, entry.v)
+    maxV = Math.max(maxV, entry.v)
+  }
+  const spanU = Math.max(maxU - minU, 0.0001)
+  const spanV = Math.max(maxV - minV, 0.0001)
+  const positions = new Float32Array(projected.length * 3)
+  const uvs = new Float32Array(projected.length * 2)
+  projected.forEach((entry, entryIndex) => {
+    const midU = (minU + maxU) / 2
+    const midV = (minV + maxV) / 2
+    const point = entry.vertex.clone()
+      .addScaledVector(axisU, ((entry.u - midU) * (expand - 1)))
+      .addScaledVector(axisV, ((entry.v - midV) * (expand - 1)))
+      .addScaledVector(normal, lift)
+    positions[entryIndex * 3] = point.x
+    positions[entryIndex * 3 + 1] = point.y
+    positions[entryIndex * 3 + 2] = point.z
+    uvs[entryIndex * 2] = (entry.u - minU) / spanU
+    uvs[entryIndex * 2 + 1] = (entry.v - minV) / spanV
+  })
+  const order = projected
+    .map((entry, entryIndex) => ({ entryIndex, u: entry.u, v: entry.v }))
+    .sort((a, b) => a.v - b.v || a.u - b.u)
+  const bottomLeft = order[0]?.entryIndex ?? 0
+  const bottomRight = order[1]?.entryIndex ?? 1
+  const topLeft = order[2]?.entryIndex ?? 2
+  const topRight = order[3]?.entryIndex ?? 3
+  const face = new THREE.BufferGeometry()
+  face.setAttribute('position', new THREE.BufferAttribute(positions, 3))
+  face.setAttribute('uv', new THREE.BufferAttribute(uvs, 2))
+  face.setIndex([bottomLeft, topLeft, topRight, bottomLeft, topRight, bottomRight])
+  face.computeVertexNormals()
+  return face
+}
+
+function fittedTexture(
+  source: CanvasImageSource,
+  sourceWidth: number,
+  sourceHeight: number,
+  background: string,
+): THREE.CanvasTexture {
+  const width = 1024
+  const height = 1146
+  const canvas = document.createElement('canvas')
+  canvas.width = width
+  canvas.height = height
+  const ctx = canvas.getContext('2d')
+  const texture = new THREE.CanvasTexture(canvas)
+  texture.colorSpace = THREE.SRGBColorSpace
+  texture.anisotropy = 16
+  if (!ctx || sourceWidth <= 0 || sourceHeight <= 0) {
+    texture.needsUpdate = true
+    return texture
+  }
+  ctx.fillStyle = background
+  ctx.fillRect(0, 0, width, height)
+  const scale = Math.min(width / sourceWidth, height / sourceHeight)
+  const drawWidth = sourceWidth * scale
+  const drawHeight = sourceHeight * scale
+  ctx.drawImage(source, (width - drawWidth) / 2, (height - drawHeight) / 2, drawWidth, drawHeight)
+  texture.needsUpdate = true
+  return texture
+}
+
+function standingNameTexture(name: string): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas')
+  canvas.width = 2048
+  canvas.height = 310
+  const ctx = canvas.getContext('2d')
+  const texture = new THREE.CanvasTexture(canvas)
+  texture.colorSpace = THREE.SRGBColorSpace
+  texture.anisotropy = 16
+  texture.generateMipmaps = false
+  texture.magFilter = THREE.LinearFilter
+  texture.minFilter = THREE.LinearFilter
+  if (!ctx) {
+    texture.needsUpdate = true
+    return texture
+  }
+  ctx.fillStyle = '#f7f1e6'
+  ctx.fillRect(0, 0, canvas.width, canvas.height)
+  ctx.fillStyle = '#24180f'
+  ctx.textAlign = 'center'
+  ctx.textBaseline = 'middle'
+  const label = name.trim() || '未名'
+  let size = 228
+  ctx.font = `700 ${size}px ${CJK_FONT}`
+  while (size > 96 && ctx.measureText(label).width > canvas.width * 0.84) {
+    size -= 8
+    ctx.font = `700 ${size}px ${CJK_FONT}`
+  }
+  ctx.fillText(label, canvas.width / 2, canvas.height / 2 + 4)
+  texture.needsUpdate = true
+  return texture
 }
 
 function findMesh(root: THREE.Object3D, name: string): THREE.Mesh | null {
