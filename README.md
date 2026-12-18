@@ -21,11 +21,11 @@
 docs/                         产品、场景、架构报告与开发任务书
 scripts/                      setup.sh、dev.sh、smoke.sh
 memorial-web/                 Vite + TypeScript + Three.js
-  src/scene/                  3D 场景（M0 为 HallScene）
+  src/scene/                  纪念廊建筑壳、壁龛墙、点击行走
   src/ui/                     页面角标与后续 HUD
   src/api/client.ts           唯一的请求入口
   src/state/                  M1 起存放楼层、选中纪念、访客身份
-  public/models/              35 个自包含 glb 与 CREDITS.md
+  public/models/              44 个自包含 glb 与 CREDITS.md
 memorial-api/                 Laravel API（PHP 8.3，本地默认 SQLite）
   routes/api.php              健康检查、纪念建档、照片、按层墙列表
 ```
@@ -55,7 +55,7 @@ memorial-api/                 Laravel API（PHP 8.3，本地默认 SQLite）
 
 部署到 php-fpm 或其他 SAPI 时，在该站点实际使用的 `php.ini` 或 `conf.d` 里写上同样的两项。改 CLI 的 php.ini 不会作用到 FPM。
 
-浏览器左上角应显示「已连接」。拖拽旋转视角，滚轮缩放。把窗口拉大拉小，地面不应被拉变形。
+浏览器左上角应显示「已连接」。画面是一楼纪念廊：石砌前院、月门和壁龛墙，不再是一块灰平面。底部提示「点击地面行走 · 拖动环顾」。点地面，角色走到落点，镜头跟在身后；拖拽环顾，滚轮调整距离，镜头不会穿到地下。点相框打开纪念，点蜡烛只在本地亮一下。控制台会打印壁龛锚点数量，默认单层容量 2068。
 
 只跑验收、不留下开发服务器：
 
@@ -63,15 +63,15 @@ memorial-api/                 Laravel API（PHP 8.3，本地默认 SQLite）
 ./scripts/smoke.sh
 ```
 
-`smoke.sh` 会检查 35 个模型、确认场景目录没有直接请求、执行 `npm run build` 和 `php artisan test`，并临时启动 API 核对健康检查与 CORS 响应头。
+`smoke.sh` 会检查 44 个模型、确认场景目录没有直接请求、执行 `npm run build` 和 `php artisan test`，并临时启动 API 核对健康检查与 CORS 响应头。
 
 ## 里程碑
 
 | 阶段 | 内容 | 本仓库状态 |
 | --- | --- | --- |
 | M0 | Monorepo、Three.js 空大厅、`GET /api/health`、CORS、素材就位 | 已完成 |
-| M1 | 纪念建档 API、照片、按层壁龛列表；满层动态开下一层 | 当前 |
-| M2 | 可走的大厅壳、壁龛墙、点击行走与点选 | 未做 |
+| M1 | 纪念建档 API、照片、按层壁龛列表；满层动态开下一层 | 已完成 |
+| M2 | 可走的大厅壳、壁龛墙、点击行走与点选 | 当前 |
 | M3 | 点烛、献花、留言，以及免登录建档闭环 | 未做 |
 | M4 | 详情 3D 展示柜；长明灯模拟开关，停付不撤 | 未做 |
 
@@ -79,7 +79,7 @@ T15 真实微信支付不在上表的验收内。微信登录合并与小程序�
 
 ## 素材署名
 
-`memorial-web/public/models/` 现有 35 个自包含 `.glb`（贴图已内嵌）。其中 32 个为 CC0，3 个为 CC-BY 3.0，必须署名：
+`memorial-web/public/models/` 里的署名素材包是 35 个自包含 `.glb`（贴图已内嵌）。其中 32 个为 CC0，3 个为 CC-BY 3.0，必须署名：
 
 > 3D models: "Bear" by antoine1germ, "Yarn Ball v2" and "Toy Mouse" by sirkitree, licensed under CC BY 3.0 (https://creativecommons.org/licenses/by/3.0/), via Poly Pizza (https://poly.pizza).
 

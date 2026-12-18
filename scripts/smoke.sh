@@ -25,8 +25,8 @@ trap cleanup EXIT INT TERM
 
 printf '==> 检查模型素材\n'
 MODEL_COUNT="$(find "$ROOT/memorial-web/public/models" -type f -name '*.glb' | wc -l | tr -d ' ')"
-if [ "$MODEL_COUNT" != "35" ]; then
-  printf '期望 35 个 glb，实际 %s\n' "$MODEL_COUNT" >&2
+if [ "$MODEL_COUNT" != "44" ]; then
+  printf '期望 44 个 glb，实际 %s\n' "$MODEL_COUNT" >&2
   exit 1
 fi
 
@@ -62,6 +62,9 @@ if grep -R -n "fetch(" "$ROOT/memorial-web/src/scene"; then
   printf 'src/scene 不允许直接 fetch，请改走 src/api\n' >&2
   exit 1
 fi
+
+printf '==> 检查壁龛锚点覆盖默认单层容量\n'
+(cd "$ROOT/memorial-web" && node --experimental-strip-types scripts/check-niche-layout.ts)
 
 printf '==> 前端构建\n'
 (cd "$ROOT/memorial-web" && npm run build)
@@ -138,4 +141,4 @@ rm -f "$BODY_FILE" "$HEADER_FILE"
 BODY_FILE=""
 HEADER_FILE=""
 
-printf 'smoke 通过：35 个模型、前端构建、php artisan test、CORS 健康检查。\n'
+printf 'smoke 通过：44 个模型、前端构建、php artisan test、CORS 健康检查。\n'
