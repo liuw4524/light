@@ -448,6 +448,27 @@ export class HallScene {
         candlesReady: () =>
           Array.isArray(scene.props.userData.candles) && scene.props.userData.candles.length > 0,
         nicheCandle: (niche: number) => scene.nicheCandles.spot(niche),
+        hideVisitor: (hide: boolean) => {
+          scene.avatar.object.visible = !hide
+        },
+        faceNiche: (niche: number) => {
+          const anchor = scene.layout.anchors.find((item) => item.index === niche)
+          if (!anchor) {
+            return false
+          }
+          const front = new THREE.Vector3(0, 0, -1).applyQuaternion(anchor.quaternion)
+          const side = new THREE.Vector3(1, 0, 0).applyQuaternion(anchor.quaternion)
+          const standX = anchor.position.x + front.x * 2.85 + side.x * 0.72
+          const standZ = anchor.position.z + front.z * 2.85 + side.z * 0.72
+          scene.avatar.halt()
+          scene.avatar.object.position.set(standX, 0, standZ)
+          const dirX = anchor.position.x - standX
+          const dirZ = anchor.position.z - standZ
+          scene.avatar.frame(Math.atan2(-dirX, -dirZ), 0.22, 3.5)
+          scene.avatar.writeCamera(scene.camera, 1)
+          scene.composer.render()
+          return true
+        },
         featuredId: () => scene.featuredId,
         focusNiche: (niche: number) => {
           const anchor = scene.layout.anchors.find((item) => item.index === niche)

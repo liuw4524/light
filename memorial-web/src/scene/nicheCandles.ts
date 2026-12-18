@@ -5,7 +5,7 @@ import { createGlowMaterial, createGlowSprite, createRadialTexture } from './glo
 import type { HallLayout, NicheAnchor } from './nicheLayout.ts'
 
 const LARGE_FRAME_SCALE = 2.2
-const CANDLE_SCALE = 1.45
+const CANDLE_SCALE = 0.72
 
 const loader = new GLTFLoader()
 
@@ -174,13 +174,13 @@ export class NicheCandles {
     boostFlame(lit)
 
     if (this.haloMaterial) {
-      const halo = createGlowSprite(this.haloMaterial, 0.7)
-      halo.position.y = 0.22
+      const halo = createGlowSprite(this.haloMaterial, 0.42)
+      halo.position.y = 0.28
       halo.raycast = () => {}
       lit.add(halo)
     }
-    const light = new THREE.PointLight(0xffa24a, 1.8, 2.4, 2)
-    light.position.y = 0.24
+    const light = new THREE.PointLight(0xffb15a, 1.6, 0.85, 2)
+    light.position.y = 0.32
     lit.add(light)
 
     const hit = new THREE.Mesh(this.hitGeometry ?? undefined, this.hitMaterial ?? undefined)
@@ -205,13 +205,17 @@ export class NicheCandles {
   }
 }
 
+/**
+ * 贴在这只相框的名牌右侧、仍落在这张卡的白边上。
+ * 不往外偏到旁边那只相框下面。
+ */
 function candlePosition(anchor: NicheAnchor): THREE.Vector3 {
   const side = new THREE.Vector3(1, 0, 0).applyQuaternion(anchor.quaternion)
   const front = new THREE.Vector3(0, 0, -1).applyQuaternion(anchor.quaternion)
   const position = anchor.position.clone()
-  position.addScaledVector(side, 0.16 * anchor.scale + 0.28)
-  position.addScaledVector(front, 0.28)
-  position.y = anchor.position.y + 0.06 * anchor.scale
+  position.addScaledVector(side, 0.09 * anchor.scale)
+  position.addScaledVector(front, 0.055 * anchor.scale)
+  position.y += 0.055 * anchor.scale
   return position
 }
 
