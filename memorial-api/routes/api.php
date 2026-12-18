@@ -24,8 +24,11 @@ Route::get('/memorials/{memorial}/tributes', [TributeController::class, 'index']
 Route::post('/memorials/{memorial}/tributes', [TributeController::class, 'store']);
 
 /*
+ * 长明灯不是访客接口。验收只在服务器上执行：
+ *   php artisan memorial:eternal {纪念编号}
+ * eternal 只是纪念上的标记，没有到期清除，也没有访客自行关闭的入口。
+ *
  * 扩展点（更后面的里程碑再实现，这里不注册路由）：
- * - 长明灯模拟开关（M4）。eternal 只是纪念上的标记，没有到期清除。
  * - POST /api/auth/wechat
  *   微信登录。用临时 code 换会话，再把免登录建档时的编辑密钥合并到账号。
  * - 小程序跳转

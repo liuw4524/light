@@ -2,6 +2,7 @@ import * as THREE from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import type { WallItem } from '../api/types.ts'
 import type { HallLayout, NicheAnchor } from './nicheLayout.ts'
+import { createWallEternalMark, type EternalLamp } from './eternalLantern.ts'
 import { nameplateTexture, silhouetteTexture } from './silhouette.ts'
 
 export type NichePick =
@@ -23,6 +24,7 @@ export class NicheWall {
   private frames: THREE.InstancedMesh[] = []
   private readonly byNiche = new Map<number, WallItem>()
   private itemGroups: THREE.Group[] = []
+  private eternalLamps: EternalLamp[] = []
   private ownedTextures: THREE.Texture[] = []
   private ownedMaterials: THREE.Material[] = []
   private ownedGeometries: THREE.BufferGeometry[] = []
@@ -113,7 +115,9 @@ export class NicheWall {
   }
 
   update(time: number): void {
-    void time
+    for (const lamp of this.eternalLamps) {
+      lamp.pulse(time)
+    }
   }
 
   dispose(): void {
@@ -252,6 +256,15 @@ export class NicheWall {
     plate.userData = { kind: 'nameplate', memorialId: item.id, handle: item.handle }
     group.add(plate)
 
+    if (item.eternal) {
+      const lamp = createWallEternalMark()
+      lamp.object.traverse((child) => {
+        child.userData = { kind: 'frame', memorialId: item.id, handle: item.handle }
+      })
+      group.add(lamp.object)
+      this.eternalLamps.push(lamp)
+    }
+
     this.itemGroups.push(group)
     this.root.add(group)
   }
@@ -288,6 +301,10 @@ export class NicheWall {
   }
 
   private clearItems(): void {
+    for (const lamp of this.eternalLamps) {
+      lamp.dispose()
+    }
+    this.eternalLamps = []
     for (const group of this.itemGroups) {
       group.removeFromParent()
     }
