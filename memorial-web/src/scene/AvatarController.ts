@@ -8,10 +8,10 @@ import {
   type WalkPoint,
 } from './nicheLayout.ts'
 
-const LOOK_PITCH_MIN = 0.24
-const LOOK_PITCH_MAX = 1.02
-const DISTANCE_MIN = 3.4
-const DISTANCE_MAX = 10.5
+const LOOK_PITCH_MIN = 0.16
+const LOOK_PITCH_MAX = 0.92
+const DISTANCE_MIN = 3.5
+const DISTANCE_MAX = 8.6
 const WALK_SPEED = 4.4
 
 const loader = new GLTFLoader()
@@ -26,9 +26,9 @@ export class AvatarController {
   private layout: HallLayout
   private route: WalkPoint[] = []
   private routeIndex = 0
-  private lookYaw = -0.62
-  private lookPitch = 0.46
-  private distance = 7.4
+  private lookYaw = 0
+  private lookPitch = 0.3
+  private distance = 4.7
   private bob = 0
   private moving = false
   private readonly fallback: THREE.Group
@@ -176,10 +176,11 @@ export class AvatarController {
       camera.position.y = 0.7
     }
 
+    const lookAhead = 5.2
     this.cameraTarget.set(
-      this.object.position.x - Math.sin(this.lookYaw) * 0.35,
-      this.object.position.y + 1.15,
-      this.object.position.z - Math.cos(this.lookYaw) * 1.15,
+      this.object.position.x - Math.sin(this.lookYaw) * lookAhead,
+      2.35,
+      this.object.position.z - Math.cos(this.lookYaw) * lookAhead,
     )
     camera.lookAt(this.cameraTarget)
   }

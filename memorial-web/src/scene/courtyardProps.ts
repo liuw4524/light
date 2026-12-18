@@ -1,291 +1,435 @@
 import * as THREE from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
-import { benchSpots, lampPosts } from './courtyardPlan.ts'
+import type { WallItem } from '../api/types.ts'
+import {
+  BENCHES,
+  CANDLE_COUNT,
+  CANDLE_SCALE,
+  CHRISTMAS_TREE,
+  LAMPS,
+  STANDING_FRAME,
+  candleSlot,
+  type PlacedProp,
+} from './hallPlan.ts'
 import { createGlowMaterial, createGlowSprite, createRadialTexture } from './glowSprite.ts'
 import type { HallLayout } from './nicheLayout.ts'
+import { nameplateTexture, silhouetteTexture } from './silhouette.ts'
 
 const loader = new GLTFLoader()
 
-interface PropBag {
-  geometries: THREE.BufferGeometry[]
-  materials: THREE.Material[]
+export type PropPick =
+  | { type: 'candle'; index: number }
+  | { type: 'detail'; memorialId: number }
+  | { type: 'inert' }
+
+interface OwnedBag {
   textures: THREE.Texture[]
+  materials: THREE.Material[]
+}
+
+interface CandleRig {
+  index: number
+  unlit: THREE.Object3D
+  lit: THREE.Object3D
+  litState: boolean
 }
 
 let mountToken = 0
 
-function fitHeight(object: THREE.Object3D, height: number): void {
-  object.position.set(0, 0, 0)
-  object.scale.set(1, 1, 1)
-  object.updateMatrixWorld(true)
-  const box = new THREE.Box3().setFromObject(object)
-  const size = box.getSize(new THREE.Vector3())
-  const factor = height / Math.max(size.y, 0.0001)
-  object.scale.multiplyScalar(factor)
-  object.updateMatrixWorld(true)
-  const fitted = new THREE.Box3().setFromObject(object)
-  object.position.y -= fitted.min.y
-}
-
-/**
- * 庭院陈设：发光圣诞树、长椅、路灯。先放程序化物件，远处再补 CC0 松树。
- */
 export async function mountCourtyardProps(parent: THREE.Group, layout: HallLayout): Promise<void> {
+  void layout
   const token = ++mountToken
+  const featured = parent.userData.featured as WallItem | null | undefined
   disposeCourtyardProps(parent)
   const bag = createBag(parent)
-  addChristmasTree(parent, layout, bag)
-  addBenches(parent, layout, bag)
-  addLamps(parent, layout, bag)
-  await addPines(parent, layout, token)
+  parent.userData.featured = featured ?? null
+
+  const [tree, frame, bench, lamp, candle, candleLit] = await Promise.all([
+    loadTemplate('/models/hall/christmas_tree.glb'),
+    loadTemplate('/models/hall/standing_frame.glb'),
+    loadTemplate('/models/hall/bench.glb'),
+    loadTemplate('/models/hall/street_lamp.glb'),
+    loadTemplate('/models/hall/candle.glb'),
+    loadTemplate('/models/hall/candle_lit.glb'),
+  ])
+
+  if (token !== mountToken || parent.userData.disposed === true) {
+    return
+  }
+
+  const glowTexture = createRadialTexture()
+  bag.textures.push(glowTexture)
+
+  if (tree) {
+    placeTree(parent, tree, bag, glowTexture)
+  }
+  if (frame) {
+    placeStandingFrame(parent, frame, bag)
+  }
+  if (bench) {
+    for (const spot of BENCHES) {
+      placeProp(parent, bench, spot, 'bench')
+    }
+  }
+  if (lamp) {
+    for (const spot of LAMPS) {
+      placeLamp(parent, lamp, spot, bag, glowTexture)
+    }
+  }
+  if (candle) {
+    placeCandles(parent, candle, candleLit, bag, glowTexture)
+  }
+
+  const apply = parent.userData.applyFeature as ((item: WallItem | null) => void) | undefined
+  apply?.(parent.userData.featured as WallItem | null)
 }
 
 export function disposeCourtyardProps(parent: THREE.Group): void {
-  const bag = parent.userData.furnishings as PropBag | undefined
+  const bag = parent.userData.furnishings as OwnedBag | undefined
   if (bag) {
-    for (const geometry of bag.geometries) {
-      geometry.dispose()
+    for (const texture of bag.textures) {
+      texture.dispose()
     }
     for (const material of bag.materials) {
       material.dispose()
     }
-    for (const texture of bag.textures) {
-      texture.dispose()
-    }
   }
   parent.userData.furnishings = undefined
+  parent.userData.applyFeature = undefined
+  parent.userData.candles = undefined
   parent.clear()
 }
 
-function createBag(parent: THREE.Group): PropBag {
-  const bag: PropBag = { geometries: [], materials: [], textures: [] }
+export function setFeaturedMemorial(parent: THREE.Group, item: WallItem | null): void {
+  parent.userData.featured = item
+  const apply = parent.userData.applyFeature as ((next: WallItem | null) => void) | undefined
+  apply?.(item)
+}
+
+export function classifyProp(object: THREE.Object3D): PropPick | null {
+  let current: THREE.Object3D | null = object
+  while (current) {
+    const kind = current.userData.kind
+    if (kind === 'candle' && typeof current.userData.candleIndex === 'number') {
+      return { type: 'candle', index: current.userData.candleIndex }
+    }
+    if (kind === 'frame' && typeof current.userData.memorialId === 'number') {
+      return { type: 'detail', memorialId: current.userData.memorialId }
+    }
+    if (kind === 'inert') {
+      return { type: 'inert' }
+    }
+    current = current.parent
+  }
+  return null
+}
+
+export function togglePropCandle(parent: THREE.Group, index: number): void {
+  const candles = parent.userData.candles as CandleRig[] | undefined
+  const candle = candles?.find((entry) => entry.index === index)
+  if (!candle) {
+    return
+  }
+  candle.litState = !candle.litState
+  candle.unlit.visible = !candle.litState
+  candle.lit.visible = candle.litState
+}
+
+export function isPropCandleLit(parent: THREE.Group, index: number): boolean {
+  const candles = parent.userData.candles as CandleRig[] | undefined
+  return candles?.find((entry) => entry.index === index)?.litState === true
+}
+
+function createBag(parent: THREE.Group): OwnedBag {
+  const bag: OwnedBag = { textures: [], materials: [] }
   parent.userData.furnishings = bag
   return bag
 }
 
-function geo<T extends THREE.BufferGeometry>(bag: PropBag, geometry: T): T {
-  bag.geometries.push(geometry)
-  return geometry
+async function loadTemplate(url: string): Promise<THREE.Object3D | null> {
+  try {
+    const gltf = await loader.loadAsync(url)
+    return gltf.scene
+  } catch (error) {
+    console.warn('庭院模型没有载入', url, error)
+    return null
+  }
 }
 
-function mat<T extends THREE.Material>(bag: PropBag, material: T): T {
+function placeProp(parent: THREE.Group, template: THREE.Object3D, spot: PlacedProp, name: string): THREE.Object3D {
+  const model = template.clone(true)
+  model.name = name
+  model.position.set(spot.x, spot.y, spot.z)
+  model.rotation.y = THREE.MathUtils.degToRad(spot.rotY)
+  model.scale.setScalar(spot.scale)
+  model.userData = { kind: 'scenery' }
+  model.traverse((child) => {
+    if (child instanceof THREE.Mesh) {
+      child.castShadow = true
+      child.receiveShadow = true
+      if (!child.userData.kind) {
+        child.userData = { kind: 'scenery' }
+      }
+    }
+  })
+  parent.add(model)
+  return model
+}
+
+function placeTree(parent: THREE.Group, template: THREE.Object3D, bag: OwnedBag, glowTexture: THREE.Texture): void {
+  const model = placeProp(parent, template, CHRISTMAS_TREE, 'christmas-tree')
+  model.traverse((child) => {
+    if (!(child instanceof THREE.Mesh)) {
+      return
+    }
+    const materials = Array.isArray(child.material) ? child.material : [child.material]
+    for (const material of materials) {
+      if (!(material instanceof THREE.MeshStandardMaterial)) {
+        continue
+      }
+      if (material.name === 'TreeLight') {
+        material.emissive.set(0xfff6c8)
+        material.emissiveIntensity = 2.8
+      } else if (material.name === 'TreeStar') {
+        material.emissive.set(0xfff0a0)
+        material.emissiveIntensity = 2.4
+      }
+    }
+  })
+
+  const starGlow = createGlowMaterial(glowTexture, 0xffe7a4, 0.7)
+  const bodyGlow = createGlowMaterial(glowTexture, 0xffb15c, 0.14)
+  bag.materials.push(starGlow, bodyGlow)
+  const star = createGlowSprite(starGlow, 1.35)
+  star.position.set(CHRISTMAS_TREE.x, 5.75, CHRISTMAS_TREE.z)
+  const body = createGlowSprite(bodyGlow, 3.6)
+  body.position.set(CHRISTMAS_TREE.x, 2.8, CHRISTMAS_TREE.z)
+  parent.add(star, body)
+
+  const low = new THREE.PointLight(0xffb36a, 3.2, 7, 2)
+  low.position.set(0, 2.2, 0)
+  const top = new THREE.PointLight(0xffe1a8, 1.6, 5.5, 2)
+  top.position.set(0, 5.4, 0)
+  parent.add(low, top)
+}
+
+function placeLamp(
+  parent: THREE.Group,
+  template: THREE.Object3D,
+  spot: PlacedProp,
+  bag: OwnedBag,
+  glowTexture: THREE.Texture,
+): void {
+  const model = placeProp(parent, template, spot, 'street-lamp')
+  model.traverse((child) => {
+    if (!(child instanceof THREE.Mesh)) {
+      return
+    }
+    const materials = Array.isArray(child.material) ? child.material : [child.material]
+    for (const material of materials) {
+      if (material instanceof THREE.MeshStandardMaterial && material.name === 'LampShade') {
+        material.emissive.set(0xffe3a4)
+        material.emissiveIntensity = 2.6
+      }
+    }
+  })
+  const glow = createGlowMaterial(glowTexture, 0xffc27a, 0.48)
+  bag.materials.push(glow)
+  const sprite = createGlowSprite(glow, 1.35)
+  sprite.position.set(spot.x, 2.45, spot.z)
+  const light = new THREE.PointLight(0xffc27a, 3.4, 7.5, 2)
+  light.position.set(spot.x, 2.45, spot.z)
+  parent.add(sprite, light)
+}
+
+function placeCandles(
+  parent: THREE.Group,
+  unlitTemplate: THREE.Object3D,
+  litTemplate: THREE.Object3D | null,
+  bag: OwnedBag,
+  glowTexture: THREE.Texture,
+): void {
+  const hitGeo = new THREE.BoxGeometry(0.3, 0.48, 0.3)
+  const hitMat = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false })
+  bag.materials.push(hitMat)
+  const haloMat = createGlowMaterial(glowTexture, 0xffb15a, 0.95)
+  bag.materials.push(haloMat)
+  const rigs: CandleRig[] = []
+
+  for (let index = 0; index < CANDLE_COUNT; index += 1) {
+    const slot = candleSlot(index)
+    const rig = new THREE.Group()
+    rig.name = `candle-${index}`
+    rig.position.set(slot.x, slot.y, slot.z)
+    rig.scale.setScalar(CANDLE_SCALE)
+    rig.userData = { kind: 'candle', candleIndex: index }
+
+    const unlit = unlitTemplate.clone(true)
+    unlit.userData = { kind: 'candle', candleIndex: index }
+    const lit = (litTemplate ?? unlitTemplate).clone(true)
+    lit.visible = litTemplate !== null ? false : false
+    lit.userData = { kind: 'candle', candleIndex: index }
+    boostFlame(lit)
+
+    const halo = createGlowSprite(haloMat, 0.85)
+    halo.position.y = 0.2
+    lit.add(halo)
+    const light = new THREE.PointLight(0xffa24a, 1.7, 2.6, 2)
+    light.position.y = 0.22
+    lit.add(light)
+
+    const hit = new THREE.Mesh(hitGeo, hitMat)
+    hit.position.y = 0.12
+    hit.userData = { kind: 'candle', candleIndex: index }
+    rig.add(unlit, lit, hit)
+    parent.add(rig)
+    rigs.push({ index, unlit, lit, litState: false })
+  }
+
+  parent.userData.candles = rigs
+}
+
+function boostFlame(root: THREE.Object3D): void {
+  root.traverse((child) => {
+    if (!(child instanceof THREE.Mesh)) {
+      return
+    }
+    const materials = Array.isArray(child.material) ? child.material : [child.material]
+    for (const material of materials) {
+      if (!(material instanceof THREE.MeshStandardMaterial)) {
+        continue
+      }
+      if (material.name === 'CandleFlame') {
+        material.emissive.set(0xff9a32)
+        material.emissiveIntensity = 4.2
+      } else if (material.name === 'CandleFlameTip') {
+        material.emissive.set(0xfff6b0)
+        material.emissiveIntensity = 6
+      }
+    }
+    child.userData = { kind: 'candle', candleIndex: root.userData.candleIndex }
+  })
+}
+
+function placeStandingFrame(parent: THREE.Group, template: THREE.Object3D, bag: OwnedBag): void {
+  const model = template.clone(true)
+  model.name = 'standing-frame'
+  model.position.set(STANDING_FRAME.x, STANDING_FRAME.y, STANDING_FRAME.z)
+  model.rotation.y = THREE.MathUtils.degToRad(STANDING_FRAME.rotY)
+  model.scale.setScalar(STANDING_FRAME.scale)
+  model.traverse((child) => {
+    if (child instanceof THREE.Mesh) {
+      child.castShadow = true
+      child.receiveShadow = true
+    }
+  })
+  tagFrame(model, null)
+  parent.add(model)
+
+  const photoLoader = new THREE.TextureLoader()
+  photoLoader.setCrossOrigin('anonymous')
+  let photoToken = 0
+
+  const apply = (item: WallItem | null): void => {
+    photoToken += 1
+    const token = photoToken
+    tagFrame(model, item?.id ?? null)
+    const photo = findMesh(model, 'Photo')
+    const plate = findMesh(model, 'Nameplate')
+    if (photo) {
+      const material = basicSurface(photo, bag, 0x95b8cb)
+      if (!item) {
+        material.map = null
+        material.color.set(0x95b8cb)
+        material.needsUpdate = true
+      } else if (item.has_photo && item.photo_url) {
+        material.map = silhouetteTexture(item.species)
+        material.color.set(0xffffff)
+        material.needsUpdate = true
+        photoLoader.load(
+          item.photo_url,
+          (texture) => {
+            if (token !== photoToken) {
+              texture.dispose()
+              return
+            }
+            texture.colorSpace = THREE.SRGBColorSpace
+            texture.anisotropy = 8
+            bag.textures.push(texture)
+            material.map = texture
+            material.color.set(0xffffff)
+            material.needsUpdate = true
+          },
+          undefined,
+          () => {
+            if (token !== photoToken) {
+              return
+            }
+            material.map = silhouetteTexture(item.species)
+            material.needsUpdate = true
+          },
+        )
+      } else {
+        material.map = silhouetteTexture(item.species)
+        material.color.set(0xffffff)
+        material.needsUpdate = true
+      }
+    }
+    if (plate) {
+      const material = basicSurface(plate, bag, 0xe7d4b3)
+      if (!item) {
+        material.map = null
+        material.color.set(0xe7d4b3)
+        material.needsUpdate = true
+      } else {
+        const texture = nameplateTexture(item.pet_name, item.species)
+        bag.textures.push(texture)
+        material.map = texture
+        material.color.set(0xffffff)
+        material.needsUpdate = true
+      }
+    }
+  }
+
+  parent.userData.applyFeature = apply
+}
+
+function basicSurface(mesh: THREE.Mesh, bag: OwnedBag, color: number): THREE.MeshBasicMaterial {
+  const current = mesh.material
+  if (current instanceof THREE.MeshBasicMaterial && current.userData.owned === true) {
+    return current
+  }
+  const material = new THREE.MeshBasicMaterial({
+    color,
+    side: THREE.DoubleSide,
+  })
+  material.userData.owned = true
   bag.materials.push(material)
+  mesh.material = material
   return material
 }
 
-function addChristmasTree(parent: THREE.Group, layout: HallLayout, bag: PropBag): void {
-  const group = new THREE.Group()
-  group.name = 'christmas-tree'
-  group.position.set(layout.plaza.x, 0, layout.plaza.z)
-  group.userData = { kind: 'scenery' }
-
-  const wood = mat(bag, new THREE.MeshStandardMaterial({
-    color: 0x5a3a24,
-    roughness: 0.8,
-    emissive: 0x1a0c06,
-    emissiveIntensity: 0.2,
-  }))
-  const leaf = mat(bag, new THREE.MeshStandardMaterial({
-    color: 0x1b6a3c,
-    roughness: 0.62,
-    emissive: 0x145c30,
-    emissiveIntensity: 0.85,
-  }))
-  const trunk = new THREE.Mesh(geo(bag, new THREE.CylinderGeometry(0.14, 0.2, 0.72, 8)), wood)
-  trunk.position.y = 0.36
-  trunk.castShadow = true
-  group.add(trunk)
-
-  const foliage = new THREE.Group()
-  foliage.name = 'tree-foliage'
-  const branch = geo(bag, new THREE.ConeGeometry(0.42, 1.15, 7))
-  for (let index = 0; index < 28; index += 1) {
-    const t = index / 28
-    const y = 0.85 + t * 3.15
-    const ring = 1.15 * (1 - t * 0.55)
-    const angle = index * 2.399
-    const cone = new THREE.Mesh(branch, leaf)
-    cone.position.set(Math.cos(angle) * ring * 0.85, y, Math.sin(angle) * ring * 0.85)
-    cone.rotation.z = Math.cos(angle) * 0.9
-    cone.rotation.x = Math.sin(angle) * 0.75
-    cone.castShadow = true
-    foliage.add(cone)
-  }
-  group.add(foliage)
-
-  const ornamentGeo = geo(bag, new THREE.SphereGeometry(0.09, 8, 8))
-  const ornamentColors = [0xc4473a, 0xf2d48a, 0xefe7d8, 0xd4724a]
-  const ornaments = ornamentColors.map((color) => mat(bag, new THREE.MeshStandardMaterial({
-    color,
-    roughness: 0.35,
-    emissive: color,
-    emissiveIntensity: 0.25,
-  })))
-  for (let index = 0; index < 16; index += 1) {
-    const t = index / 16
-    const y = 1.05 + t * 2.7
-    const ring = 0.85 * (1 - t * 0.6)
-    const angle = index * 2.1
-    const ball = new THREE.Mesh(ornamentGeo, ornaments[index % ornaments.length] ?? ornaments[0]!)
-    ball.position.set(Math.cos(angle) * ring, y, Math.sin(angle) * ring)
-    foliage.add(ball)
-  }
-
-  const glowTexture = createRadialTexture()
-  bag.textures.push(glowTexture)
-  const bulbGeo = geo(bag, new THREE.SphereGeometry(0.055, 8, 8))
-  const bulbColors = [0xffe7a8, 0xfff6d4, 0xffb15a, 0xffd27a]
-  const bulbMaterials = bulbColors.map((color) => mat(bag, new THREE.MeshBasicMaterial({ color })))
-  const stringGlow = mat(bag, createGlowMaterial(glowTexture, 0xffc27a, 0.72))
-  for (let index = 0; index < 42; index += 1) {
-    const t = index / 42
-    const y = 0.78 + t * 3.35
-    const radius = 1.22 * (1 - t * 0.78)
-    const angle = t * Math.PI * 9.2
-    const bulb = new THREE.Mesh(bulbGeo, bulbMaterials[index % bulbMaterials.length] ?? bulbMaterials[0]!)
-    bulb.position.set(Math.cos(angle) * radius, y, Math.sin(angle) * radius)
-    const halo = createGlowSprite(stringGlow, 1.15)
-    halo.position.copy(bulb.position)
-    group.add(bulb, halo)
-  }
-
-  const bodyGlow = mat(bag, createGlowMaterial(glowTexture, 0xffb35a, 0.34))
-  for (const [height, size] of [[1.45, 4.4], [2.45, 3.8], [3.35, 2.8]] as const) {
-    const body = createGlowSprite(bodyGlow, size)
-    body.position.y = height
-    group.add(body)
-  }
-
-  const lowLight = new THREE.PointLight(0xffb15a, 5, 5.5, 2)
-  lowLight.position.y = 1.55
-  const midLight = new THREE.PointLight(0xffc98a, 6, 6, 2)
-  midLight.position.y = 2.65
-  group.add(lowLight, midLight)
-
-  const star = new THREE.Mesh(
-    geo(bag, new THREE.OctahedronGeometry(0.16, 0)),
-    mat(bag, new THREE.MeshBasicMaterial({ color: 0xffe7a2 })),
-  )
-  star.position.y = 4.32
-  star.rotation.y = 0.4
-  group.add(star)
-
-  const starGlow = mat(bag, createGlowMaterial(glowTexture, 0xffe3a0, 0.95))
-  const starSprite = createGlowSprite(starGlow, 1.45)
-  starSprite.position.y = 4.32
-  group.add(starSprite)
-
-  parent.add(group)
-}
-
-function addBenches(parent: THREE.Group, layout: HallLayout, bag: PropBag): void {
-  const wood = mat(bag, new THREE.MeshStandardMaterial({
-    color: 0x7a4b30,
-    roughness: 0.78,
-    emissive: 0x2a140c,
-    emissiveIntensity: 0.18,
-  }))
-  const seatGeo = geo(bag, new THREE.BoxGeometry(1.08, 0.08, 0.36))
-  const backGeo = geo(bag, new THREE.BoxGeometry(1.08, 0.38, 0.06))
-  const legGeo = geo(bag, new THREE.BoxGeometry(0.08, 0.4, 0.08))
-
-  for (const spot of benchSpots(layout)) {
-    const group = new THREE.Group()
-    group.position.set(spot.x, 0, spot.z)
-    group.rotation.y = spot.yaw
-    group.name = 'bench'
-    group.userData = { kind: 'scenery' }
-
-    const seat = new THREE.Mesh(seatGeo, wood)
-    seat.position.y = 0.42
-    seat.castShadow = true
-    seat.receiveShadow = true
-    const back = new THREE.Mesh(backGeo, wood)
-    back.position.set(0, 0.68, -0.15)
-    back.castShadow = true
-    group.add(seat, back)
-    for (const x of [-0.46, 0.46]) {
-      for (const z of [-0.12, 0.12]) {
-        const leg = new THREE.Mesh(legGeo, wood)
-        leg.position.set(x, 0.2, z)
-        leg.castShadow = true
-        group.add(leg)
-      }
+function findMesh(root: THREE.Object3D, name: string): THREE.Mesh | null {
+  let found: THREE.Mesh | null = null
+  root.traverse((child) => {
+    if (found) {
+      return
     }
-    parent.add(group)
-  }
+    if (child instanceof THREE.Mesh && child.name === name) {
+      found = child
+    }
+  })
+  return found
 }
 
-function addLamps(parent: THREE.Group, layout: HallLayout, bag: PropBag): void {
-  const wood = mat(bag, new THREE.MeshStandardMaterial({
-    color: 0x4a3020,
-    roughness: 0.8,
-  }))
-  const lanternMat = mat(bag, new THREE.MeshStandardMaterial({
-    color: 0xffe7c2,
-    emissive: 0xffb15e,
-    emissiveIntensity: 2.2,
-    roughness: 0.32,
-  }))
-  const glowTexture = createRadialTexture()
-  bag.textures.push(glowTexture)
-  const glowMat = mat(bag, createGlowMaterial(glowTexture, 0xffc27a, 0.82))
-  const postGeo = geo(bag, new THREE.CylinderGeometry(0.05, 0.07, 2.2, 8))
-  const headGeo = geo(bag, new THREE.BoxGeometry(0.22, 0.3, 0.22))
-  const capGeo = geo(bag, new THREE.BoxGeometry(0.32, 0.06, 0.32))
-
-  for (const spot of lampPosts(layout)) {
-    const group = new THREE.Group()
-    group.position.set(spot.x, 0, spot.z)
-    group.name = 'lamp-post'
-    group.userData = { kind: 'scenery' }
-
-    const post = new THREE.Mesh(postGeo, wood)
-    post.position.y = 1.1
-    post.castShadow = true
-    const head = new THREE.Mesh(headGeo, lanternMat)
-    head.position.y = 2.28
-    const cap = new THREE.Mesh(capGeo, wood)
-    cap.position.y = 2.48
-    const glow = createGlowSprite(glowMat, 1.9)
-    glow.position.y = 2.28
-    group.add(post, head, cap, glow)
-    parent.add(group)
-  }
-}
-
-async function addPines(parent: THREE.Group, layout: HallLayout, token: number): Promise<void> {
-  let template: THREE.Object3D | null = null
-  try {
-    const gltf = await loader.loadAsync('/models/nature/tree-pine.glb')
-    template = gltf.scene
-    fitHeight(template, 3.4)
-    template.traverse((child) => {
-      if (child instanceof THREE.Mesh) {
-        child.castShadow = true
-        child.receiveShadow = true
-      }
-    })
-  } catch (error) {
-    console.warn('松树没有载入', error)
-    return
-  }
-
-  if (token !== mountToken || parent.userData.disposed === true || !template) {
-    return
-  }
-
-  const spots = [
-    { x: -34, z: layout.plaza.z + 5, rot: 0.4 },
-    { x: 35, z: layout.plaza.z - 8, rot: 1.1 },
-    { x: -35, z: layout.plaza.z + 12, rot: 0.2 },
-    { x: 36, z: layout.spawn.z + 3, rot: -0.4 },
-  ]
-  for (const spot of spots) {
-    const pine = template.clone(true)
-    pine.position.set(spot.x, 0, spot.z)
-    pine.rotation.y = spot.rot
-    pine.userData = { kind: 'scenery' }
-    parent.add(pine)
-  }
+function tagFrame(root: THREE.Object3D, memorialId: number | null): void {
+  const payload = memorialId === null
+    ? { kind: 'inert' }
+    : { kind: 'frame', memorialId }
+  root.userData = payload
+  root.traverse((child) => {
+    if (child instanceof THREE.Mesh) {
+      child.userData = payload
+    }
+  })
 }

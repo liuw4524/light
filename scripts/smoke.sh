@@ -25,8 +25,8 @@ trap cleanup EXIT INT TERM
 
 printf '==> 检查模型素材\n'
 MODEL_COUNT="$(find "$ROOT/memorial-web/public/models" -type f -name '*.glb' | wc -l | tr -d ' ')"
-if [ "$MODEL_COUNT" != "35" ]; then
-  printf '期望 35 个 glb，实际 %s\n' "$MODEL_COUNT" >&2
+if [ "$MODEL_COUNT" != "44" ]; then
+  printf '期望 44 个 glb，实际 %s\n' "$MODEL_COUNT" >&2
   exit 1
 fi
 
@@ -141,4 +141,4 @@ rm -f "$BODY_FILE" "$HEADER_FILE"
 BODY_FILE=""
 HEADER_FILE=""
 
-printf 'smoke 通过：35 个模型、前端构建、php artisan test、CORS 健康检查。\n'
+printf 'smoke 通过：44 个模型、前端构建、php artisan test、CORS 健康检查。\n'

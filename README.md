@@ -25,7 +25,7 @@ memorial-web/                 Vite + TypeScript + Three.js
   src/ui/                     页面角标与后续 HUD
   src/api/client.ts           唯一的请求入口
   src/state/                  M1 起存放楼层、选中纪念、访客身份
-  public/models/              35 个自包含 glb 与 CREDITS.md
+  public/models/              44 个自包含 glb 与 CREDITS.md
 memorial-api/                 Laravel API（PHP 8.3，本地默认 SQLite）
   routes/api.php              健康检查、纪念建档、照片、按层墙列表
 ```
@@ -63,7 +63,7 @@ memorial-api/                 Laravel API（PHP 8.3，本地默认 SQLite）
 ./scripts/smoke.sh
 ```
 
-`smoke.sh` 会检查 35 个模型、确认场景目录没有直接请求、执行 `npm run build` 和 `php artisan test`，并临时启动 API 核对健康检查与 CORS 响应头。
+`smoke.sh` 会检查 44 个模型、确认场景目录没有直接请求、执行 `npm run build` 和 `php artisan test`，并临时启动 API 核对健康检查与 CORS 响应头。
 
 ## 里程碑
 
@@ -79,7 +79,7 @@ T15 真实微信支付不在上表的验收内。微信登录合并与小程序�
 
 ## 素材署名
 
-`memorial-web/public/models/` 现有 35 个自包含 `.glb`（贴图已内嵌）。其中 32 个为 CC0，3 个为 CC-BY 3.0，必须署名：
+`memorial-web/public/models/` 里的署名素材包是 35 个自包含 `.glb`（贴图已内嵌）。其中 32 个为 CC0，3 个为 CC-BY 3.0，必须署名：
 
 > 3D models: "Bear" by antoine1germ, "Yarn Ball v2" and "Toy Mouse" by sirkitree, licensed under CC BY 3.0 (https://creativecommons.org/licenses/by/3.0/), via Poly Pizza (https://poly.pizza).
 

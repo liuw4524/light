@@ -1,13 +1,24 @@
 import * as THREE from 'three'
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js'
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js'
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js'
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { fetchWall } from '../api/client.ts'
+import type { WallItem } from '../api/types.ts'
 import { setCurrentFloor } from '../state/index.ts'
 import { AvatarController } from './AvatarController.ts'
-import { lampPosts } from './courtyardPlan.ts'
-import { disposeCourtyardProps, mountCourtyardProps } from './courtyardProps.ts'
+import {
+  classifyProp,
+  disposeCourtyardProps,
+  isPropCandleLit,
+  mountCourtyardProps,
+  setFeaturedMemorial,
+  togglePropCandle,
+} from './courtyardProps.ts'
 import { createGlowMaterial, createGlowSprite, createRadialTexture } from './glowSprite.ts'
 import { HallShell } from './HallShell.ts'
 import { NicheWall } from './NicheWall.ts'
-import { buildNicheLayout, DEFAULT_FLOOR_CAPACITY, type HallLayout } from './nicheLayout.ts'
+import { buildNicheLayout, DEFAULT_FLOOR_CAPACITY, ringPoint, WINDOW_SEGMENTS, type HallLayout } from './nicheLayout.ts'
 import { SnowField } from './snowField.ts'
 
 export interface HallSceneOptions {
@@ -32,6 +43,8 @@ export class HallScene {
   private readonly props = new THREE.Group()
   private readonly sky = new THREE.Group()
   private readonly snow: SnowField
+  private readonly composer: EffectComposer
+  private readonly bloom: UnrealBloomPass
   private readonly timer = new THREE.Timer()
   private readonly raycaster = new THREE.Raycaster()
   private readonly pointer = new THREE.Vector2()
@@ -57,14 +70,14 @@ export class HallScene {
     this.onWallStatus = options.onWallStatus
 
     this.scene = new THREE.Scene()
-    this.scene.background = new THREE.Color(0x241450)
-    this.scene.fog = new THREE.Fog(0x2a1658, 20, 54)
+    this.scene.background = new THREE.Color(0x140e32)
+    this.scene.fog = new THREE.Fog(0x1a1240, 42, 92)
 
-    this.camera = new THREE.PerspectiveCamera(50, 1, 0.1, 180)
+    this.camera = new THREE.PerspectiveCamera(64, 1, 0.1, 180)
     this.renderer = new THREE.WebGLRenderer({ antialias: true })
     this.renderer.outputColorSpace = THREE.SRGBColorSpace
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping
-    this.renderer.toneMappingExposure = 1
+    this.renderer.toneMappingExposure = 0.92
     this.renderer.shadowMap.enabled = true
     this.renderer.shadowMap.type = THREE.PCFShadowMap
     this.renderer.domElement.setAttribute('aria-label', '爪迹一楼庭院')
@@ -72,10 +85,15 @@ export class HallScene {
     container.appendChild(this.renderer.domElement)
 
     this.layout = buildNicheLayout(DEFAULT_FLOOR_CAPACITY)
-    this.addNightLights(this.layout)
+    this.addNightLights()
     this.addSky()
     this.snow = new SnowField()
-    this.scene.add(this.snow.points)
+    this.scene.add(this.snow.object)
+    this.composer = new EffectComposer(this.renderer)
+    this.composer.addPass(new RenderPass(this.scene, this.camera))
+    this.bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.16, 0.42, 0.94)
+    this.composer.addPass(this.bloom)
+    this.composer.addPass(new OutputPass())
     this.shell = new HallShell(this.layout)
     this.scene.add(this.shell.object)
 
@@ -160,6 +178,7 @@ export class HallScene {
         void mountCourtyardProps(this.props, this.layout)
       }
       this.nicheWall.setItems(wall.items)
+      setFeaturedMemorial(this.props, latestMemorial(wall.items))
       this.onWallStatus?.(null)
     } catch (error) {
       if (this.disposed) {
@@ -171,76 +190,42 @@ export class HallScene {
     }
   }
 
-  private addNightLights(layout: HallLayout): void {
-    const hemisphere = new THREE.HemisphereLight(0x6a78c8, 0x2a1a14, 0.22)
+  private addNightLights(): void {
+    const hemisphere = new THREE.HemisphereLight(0x8ea4e6, 0x241910, 0.46)
     this.scene.add(hemisphere)
 
-    const ambient = new THREE.AmbientLight(0x2a2458, 0.08)
+    const ambient = new THREE.AmbientLight(0x1c1840, 0.1)
     this.scene.add(ambient)
 
-    const moon = new THREE.DirectionalLight(0xb7c6ff, 0.38)
-    moon.position.set(-8, 18, layout.plaza.z + 10)
+    const moon = new THREE.DirectionalLight(0xc5d4ff, 0.36)
+    moon.position.set(-12, 24, 14)
     moon.castShadow = true
     moon.shadow.mapSize.set(2048, 2048)
     moon.shadow.bias = -0.0004
     const shadowCamera = moon.shadow.camera
     if (shadowCamera instanceof THREE.OrthographicCamera) {
       shadowCamera.near = 0.5
-      shadowCamera.far = 48
-      shadowCamera.left = -16
-      shadowCamera.right = 16
-      shadowCamera.top = 16
-      shadowCamera.bottom = -16
+      shadowCamera.far = 60
+      shadowCamera.left = -20
+      shadowCamera.right = 20
+      shadowCamera.top = 20
+      shadowCamera.bottom = -20
       shadowCamera.updateProjectionMatrix()
     }
-    moon.target.position.set(0, 0.4, layout.plaza.z)
+    moon.target.position.set(0, 0.6, 0)
     this.scene.add(moon)
     this.scene.add(moon.target)
 
-    const treeLight = new THREE.PointLight(0xffb36a, 11, 10, 2)
-    treeLight.position.set(layout.plaza.x, 2.4, layout.plaza.z)
-    this.scene.add(treeLight)
-    const treeTop = new THREE.PointLight(0xffe1a8, 4, 5, 2)
-    treeTop.position.set(layout.plaza.x, 3.7, layout.plaza.z)
-    this.scene.add(treeTop)
-
-    for (const lamp of lampPosts(layout)) {
-      const light = new THREE.PointLight(0xffc27a, 8, 11, 2)
-      light.position.set(lamp.x, 2.25, lamp.z)
+    for (const index of WINDOW_SEGMENTS) {
+      const point = ringPoint(index, 9.4, 0)
+      const light = new THREE.PointLight(0xffc48a, 2.4, 6.5, 2)
+      light.position.set(point.x, 1.85, point.z)
       this.scene.add(light)
     }
 
-    const facadeZ = layout.plaza.z - layout.plaza.radius - 1.4
-    for (const side of [-1, 1]) {
-      const wash = new THREE.PointLight(0xffc99a, 7, 12, 2)
-      wash.position.set(side * 4.6, 2.3, facadeZ)
-      this.scene.add(wash)
-    }
-
-    const entry = new THREE.PointLight(0xffc48a, 18, 22, 2)
-    entry.position.set(0, 2.5, layout.spawn.z + 1.2)
+    const entry = new THREE.PointLight(0xffd7ae, 1.6, 8, 2)
+    entry.position.set(0, 2.4, 11.2)
     this.scene.add(entry)
-    const apron = new THREE.PointLight(0xffb56a, 12, 16, 2)
-    apron.position.set(0, 1.7, (layout.plaza.z + layout.spawn.z) / 2)
-    this.scene.add(apron)
-    for (const x of [-14, -7, 0, 7, 14]) {
-      const yard = new THREE.PointLight(0xffc48a, 12, 20, 2)
-      yard.position.set(x, 3.6, -3.2)
-      this.scene.add(yard)
-      const further = new THREE.PointLight(0xffb56a, 8, 18, 2)
-      further.position.set(x, 3.2, -8)
-      this.scene.add(further)
-    }
-    for (const side of [-1, 1]) {
-      for (const z of [1.2, 8.5]) {
-        const gap = new THREE.PointLight(0xffc99a, 7, 14, 2)
-        gap.position.set(side * 19.6, 3.2, z)
-        this.scene.add(gap)
-      }
-      const outer = new THREE.PointLight(0xffc48a, 14, 20, 2)
-      outer.position.set(side * 30, 3.6, 8.5)
-      this.scene.add(outer)
-    }
   }
 
   private addSky(): void {
@@ -257,8 +242,9 @@ export class HallScene {
     dome.name = 'sky-dome'
     dome.frustumCulled = false
     this.sky.add(dome)
-    this.sky.add(createStarField(360, 0.12, 0xf7f4ee))
-    this.sky.add(createStarField(48, 0.28, 0xfff6dd))
+    this.sky.add(createStarField(820, 0.18, 0xf7f8ff))
+    this.sky.add(createStarField(140, 0.36, 0xfff6dd))
+    this.sky.add(createStarField(28, 0.62, 0xffffff))
 
     const glowTexture = createRadialTexture()
     const moonGlow = createGlowSprite(createGlowMaterial(glowTexture, 0xd5d0f2, 0.42), 11)
@@ -299,8 +285,12 @@ export class HallScene {
     const safeHeight = Math.max(height, 1)
     this.camera.aspect = safeWidth / safeHeight
     this.camera.updateProjectionMatrix()
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2))
+    const pixelRatio = Math.min(window.devicePixelRatio || 1, 2)
+    this.renderer.setPixelRatio(pixelRatio)
     this.renderer.setSize(safeWidth, safeHeight)
+    this.composer.setPixelRatio(pixelRatio)
+    this.composer.setSize(safeWidth, safeHeight)
+    this.bloom.resolution.set(safeWidth, safeHeight)
   }
 
   private readonly onContextMenu = (event: Event): void => {
@@ -362,26 +352,35 @@ export class HallScene {
     this.pointer.x = ((event.clientX - rect.left) / rect.width) * 2 - 1
     this.pointer.y = -((event.clientY - rect.top) / rect.height) * 2 + 1
     this.raycaster.setFromCamera(this.pointer, this.camera)
-    const hits = this.raycaster.intersectObjects([this.nicheWall.root, this.shell.object], true)
-    const hit = hits[0]
-    if (!hit) {
-      return
-    }
-
-    const niche = this.nicheWall.classify(hit)
-    if (niche?.type === 'candle') {
-      this.nicheWall.toggleCandle(niche.memorialId)
-      return
-    }
-    if (niche?.type === 'detail') {
-      this.onOpenMemorial?.(niche.memorialId)
-      return
-    }
-    if (niche?.type === 'inert') {
-      return
-    }
-    if (hasKind(hit.object, 'floor')) {
-      this.avatar.walkTo(hit.point)
+    const hits = this.raycaster.intersectObjects([this.nicheWall.root, this.props, this.shell.object], true)
+    for (const hit of hits) {
+      const prop = classifyProp(hit.object)
+      if (prop?.type === 'candle') {
+        togglePropCandle(this.props, prop.index)
+        return
+      }
+      if (prop?.type === 'detail') {
+        this.onOpenMemorial?.(prop.memorialId)
+        return
+      }
+      if (prop?.type === 'inert') {
+        return
+      }
+      const niche = this.nicheWall.classify(hit)
+      if (niche?.type === 'detail') {
+        this.onOpenMemorial?.(niche.memorialId)
+        return
+      }
+      if (niche?.type === 'inert') {
+        return
+      }
+      if (hasKind(hit.object, 'floor')) {
+        this.avatar.walkTo(hit.point)
+        return
+      }
+      if (hasKind(hit.object, 'scenery')) {
+        return
+      }
     }
   }
 
@@ -412,7 +411,7 @@ export class HallScene {
             visible: vector.z < 1,
           }
         },
-        candleLit: (id: number) => scene.nicheWall.isCandleLit(id),
+        candleLit: (index: number) => isPropCandleLit(scene.props, index),
         place: (x: number, z: number) => {
           scene.avatar.walkTo(new THREE.Vector3(x, 0, z))
         },
@@ -422,7 +421,7 @@ export class HallScene {
         frame: (yaw: number, pitch: number, distance: number) => {
           scene.avatar.frame(yaw, pitch, distance)
           scene.avatar.writeCamera(scene.camera, 1)
-          scene.renderer.render(scene.scene, scene.camera)
+          scene.composer.render()
         },
         step: (frames: number) => {
           const dt = 1 / 60
@@ -431,7 +430,7 @@ export class HallScene {
             scene.avatar.update(dt)
             scene.avatar.writeCamera(scene.camera, dt)
           }
-          scene.renderer.render(scene.scene, scene.camera)
+          scene.composer.render()
         },
       },
     })
@@ -449,8 +448,18 @@ export class HallScene {
     const elapsed = this.timer.getElapsed()
     this.snow.update(dt, elapsed, this.avatar.object.position.x, this.avatar.object.position.z)
     this.nicheWall.update(elapsed)
-    this.renderer.render(this.scene, this.camera)
+    this.composer.render()
   }
+}
+
+function latestMemorial(items: WallItem[]): WallItem | null {
+  let latest: WallItem | null = null
+  for (const item of items) {
+    if (!latest || item.niche > latest.niche) {
+      latest = item
+    }
+  }
+  return latest
 }
 
 function createSkyTexture(): THREE.CanvasTexture {
@@ -464,12 +473,13 @@ function createSkyTexture(): THREE.CanvasTexture {
     return texture
   }
 
-  const gradient = ctx.createLinearGradient(0, 0, 0, 512)
-  gradient.addColorStop(0, '#140c3a')
-  gradient.addColorStop(0.24, '#2a1468')
-  gradient.addColorStop(0.5, '#43207e')
-  gradient.addColorStop(0.74, '#5a3488')
-  gradient.addColorStop(1, '#2c1848')
+    const gradient = ctx.createLinearGradient(0, 0, 0, 512)
+    gradient.addColorStop(0, '#07061c')
+    gradient.addColorStop(0.16, '#16124e')
+    gradient.addColorStop(0.38, '#2a1c72')
+    gradient.addColorStop(0.58, '#3c2a86')
+    gradient.addColorStop(0.78, '#4d3a78')
+    gradient.addColorStop(1, '#241838')
   ctx.fillStyle = gradient
   ctx.fillRect(0, 0, 16, 512)
   texture.needsUpdate = true
