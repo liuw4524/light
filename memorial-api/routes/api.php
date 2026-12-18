@@ -3,6 +3,7 @@
 use App\Http\Controllers\Api\HealthController;
 use App\Http\Controllers\Api\MemorialController;
 use App\Http\Controllers\Api\MemorialPhotoController;
+use App\Http\Controllers\Api\TributeController;
 use App\Http\Controllers\Api\WallController;
 use Illuminate\Support\Facades\Route;
 
@@ -19,9 +20,11 @@ Route::get('/memorials/{memorial}/photo', [MemorialPhotoController::class, 'show
 
 Route::get('/wall', [WallController::class, 'index']);
 
+Route::get('/memorials/{memorial}/tributes', [TributeController::class, 'index']);
+Route::post('/memorials/{memorial}/tributes', [TributeController::class, 'store']);
+
 /*
  * 扩展点（更后面的里程碑再实现，这里不注册路由）：
- * - 祭奠：点烛、献花、留言（M3）
  * - 长明灯模拟开关（M4）。eternal 只是纪念上的标记，没有到期清除。
  * - POST /api/auth/wechat
  *   微信登录。用临时 code 换会话，再把免登录建档时的编辑密钥合并到账号。

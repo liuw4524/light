@@ -16,6 +16,22 @@ if ($floorCapacity < 1) {
     $floorCapacity = 2068;
 }
 
+$rawRateMax = env('TRIBUTE_RATE_MAX', 5);
+$tributeRateMax = (is_int($rawRateMax) || (is_string($rawRateMax) && preg_match('/^\d+$/', $rawRateMax) === 1))
+    ? (int) $rawRateMax
+    : 5;
+if ($tributeRateMax < 1) {
+    $tributeRateMax = 5;
+}
+
+$rawRateSeconds = env('TRIBUTE_RATE_SECONDS', 15);
+$tributeRateSeconds = (is_int($rawRateSeconds) || (is_string($rawRateSeconds) && preg_match('/^\d+$/', $rawRateSeconds) === 1))
+    ? (int) $rawRateSeconds
+    : 15;
+if ($tributeRateSeconds < 1) {
+    $tributeRateSeconds = 15;
+}
+
 return [
 
     /*
@@ -46,5 +62,19 @@ return [
     'photo_cdn_url' => env('MEMORIAL_PHOTO_CDN_URL'),
 
     'photo_max_bytes' => 5 * 1024 * 1024,
+
+    /*
+    |--------------------------------------------------------------------------
+    | 祭奠防刷
+    |--------------------------------------------------------------------------
+    |
+    | 同一访客在窗口内最多写下这么多次点烛、献花或留言。超出后接口返回
+    | 「操作太快了，请稍后再试」，并且不会把蜡烛数、鲜花数或留言再写一遍。
+    |
+    */
+
+    'tribute_rate_max' => $tributeRateMax,
+
+    'tribute_rate_seconds' => $tributeRateSeconds,
 
 ];

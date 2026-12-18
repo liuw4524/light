@@ -14,6 +14,8 @@ DELETE /api/memorials/{id 或 handle}
 POST /api/memorials/{id}/photo         jpeg / png / webp，最大 5MB
 GET  /api/memorials/{id}/photo
 GET  /api/wall?floor=1
+GET  /api/memorials/{id}/tributes
+POST /api/memorials/{id}/tributes   kind=candle|flower|message
 ```
 
 创建纪念的响应里带一次明文 `edit_key`，库里只存哈希。照片默认写在 `public` 磁盘；生产把 `MEMORIAL_PHOTO_DISK` 改成 `s3` 或 `cos`。单层容量看 `FLOOR_CAPACITY`，默认 2068。当前层满了才插入下一层，查询墙列表不会预先建层。
@@ -22,4 +24,4 @@ GET  /api/wall?floor=1
 
 浏览器源 `http://localhost:5173` 和 `http://127.0.0.1:5173` 始终允许跨域。更多源写在 `.env` 的 `CORS_ALLOWED_ORIGINS`。
 
-祭奠、长明灯购买、微信登录都不在本里程碑。纪念表没有到期时间。
+点烛、献花和留言会写入 `tributes`，并累加纪念上的蜡烛数、鲜花数。同一访客短时间连续操作会返回「操作太快了，请稍后再试」，不会把计数再加一次。没填称呼时会生成简短的中文昵称。长明灯购买和微信登录还不在本里程碑。纪念、蜡烛、鲜花和留言都没有到期时间。

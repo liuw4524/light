@@ -123,6 +123,14 @@ export class AvatarController {
     this.distance = THREE.MathUtils.clamp(distance, DISTANCE_MIN, DISTANCE_MAX)
   }
 
+  halt(): void {
+    this.route = []
+    this.routeIndex = 0
+    this.moving = false
+    this.marker.visible = false
+    this.object.position.y = 0
+  }
+
   update(dt: number): void {
     const waypoint = this.route[this.routeIndex]
     if (!waypoint) {

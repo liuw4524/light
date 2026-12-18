@@ -11,12 +11,13 @@ import {
   classifyProp,
   disposeCourtyardProps,
   isPropCandleLit,
+  lightPropCandle,
   mountCourtyardProps,
   setFeaturedMemorial,
-  togglePropCandle,
 } from './courtyardProps.ts'
 import { createGlowMaterial, createGlowSprite, createRadialTexture } from './glowSprite.ts'
 import { HallShell } from './HallShell.ts'
+import { NicheCandles } from './nicheCandles.ts'
 import { NicheWall } from './NicheWall.ts'
 import { buildNicheLayout, DEFAULT_FLOOR_CAPACITY, ringPoint, WINDOW_SEGMENTS, type HallLayout } from './nicheLayout.ts'
 import { SnowField } from './snowField.ts'
@@ -25,6 +26,8 @@ export interface HallSceneOptions {
   floor?: number
   onOpenMemorial?: (memorialId: number) => void
   onWallStatus?: (message: string | null) => void
+  onCandle?: (memorialId: number) => void
+  onEmptyCandle?: () => void
 }
 
 /**
@@ -51,6 +54,10 @@ export class HallScene {
   private readonly resizeObserver: ResizeObserver
   private readonly onOpenMemorial?: (memorialId: number) => void
   private readonly onWallStatus?: (message: string | null) => void
+  private readonly onCandle?: (memorialId: number) => void
+  private readonly onEmptyCandle?: () => void
+  private readonly nicheCandles = new NicheCandles()
+  private featuredId: number | null = null
   private layout: HallLayout
   private readonly floor: number
   private animationId = 0
@@ -68,6 +75,8 @@ export class HallScene {
     this.floor = options.floor ?? 1
     this.onOpenMemorial = options.onOpenMemorial
     this.onWallStatus = options.onWallStatus
+    this.onCandle = options.onCandle
+    this.onEmptyCandle = options.onEmptyCandle
 
     this.scene = new THREE.Scene()
     this.scene.background = new THREE.Color(0x140e32)
@@ -100,6 +109,8 @@ export class HallScene {
     this.nicheWall = new NicheWall()
     this.scene.add(this.nicheWall.root)
     this.nicheWall.mount(this.layout)
+    this.scene.add(this.nicheCandles.root)
+    this.nicheCandles.mount(this.layout)
 
     this.avatar = new AvatarController(this.layout)
     this.scene.add(this.avatar.object)
@@ -130,6 +141,10 @@ export class HallScene {
     void this.loadWall()
   }
 
+  reload(): Promise<void> {
+    return this.loadWall()
+  }
+
   dispose(): void {
     if (this.disposed) {
       return
@@ -149,6 +164,7 @@ export class HallScene {
     disposeCourtyardProps(this.props)
     this.shell.dispose()
     this.nicheWall.dispose()
+    this.nicheCandles.dispose()
     this.avatar.dispose()
     this.snow.dispose()
     this.disposeSky()
@@ -173,12 +189,16 @@ export class HallScene {
         this.layout = buildNicheLayout(wall.capacity)
         this.shell.rebuild(this.layout)
         this.nicheWall.mount(this.layout)
+        this.nicheCandles.setLayout(this.layout)
         this.avatar.setLayout(this.layout)
         this.publish(this.layout)
         void mountCourtyardProps(this.props, this.layout)
       }
       this.nicheWall.setItems(wall.items)
-      setFeaturedMemorial(this.props, latestMemorial(wall.items))
+      this.nicheCandles.setItems(wall.items)
+      const featured = latestMemorial(wall.items)
+      this.featuredId = featured?.id ?? null
+      setFeaturedMemorial(this.props, featured)
       this.onWallStatus?.(null)
     } catch (error) {
       if (this.disposed) {
@@ -352,11 +372,24 @@ export class HallScene {
     this.pointer.x = ((event.clientX - rect.left) / rect.width) * 2 - 1
     this.pointer.y = -((event.clientY - rect.top) / rect.height) * 2 + 1
     this.raycaster.setFromCamera(this.pointer, this.camera)
-    const hits = this.raycaster.intersectObjects([this.nicheWall.root, this.props, this.shell.object], true)
+    const hits = this.raycaster.intersectObjects(
+      [this.nicheCandles.root, this.nicheWall.root, this.props, this.shell.object],
+      true,
+    )
     for (const hit of hits) {
+      const nicheCandle = this.nicheCandles.classify(hit.object)
+      if (nicheCandle) {
+        this.nicheCandles.light(nicheCandle.niche)
+        if (nicheCandle.memorialId !== null) {
+          this.onCandle?.(nicheCandle.memorialId)
+        } else {
+          this.onEmptyCandle?.()
+        }
+        return
+      }
       const prop = classifyProp(hit.object)
       if (prop?.type === 'candle') {
-        togglePropCandle(this.props, prop.index)
+        lightPropCandle(this.props, prop.index)
         return
       }
       if (prop?.type === 'detail') {
@@ -412,6 +445,63 @@ export class HallScene {
           }
         },
         candleLit: (index: number) => isPropCandleLit(scene.props, index),
+        candlesReady: () =>
+          Array.isArray(scene.props.userData.candles) && scene.props.userData.candles.length > 0,
+        nicheCandle: (niche: number) => scene.nicheCandles.spot(niche),
+        hideVisitor: (hide: boolean) => {
+          scene.avatar.object.visible = !hide
+        },
+        faceNiche: (niche: number) => {
+          const anchor = scene.layout.anchors.find((item) => item.index === niche)
+          if (!anchor) {
+            return false
+          }
+          const front = new THREE.Vector3(0, 0, -1).applyQuaternion(anchor.quaternion)
+          const side = new THREE.Vector3(1, 0, 0).applyQuaternion(anchor.quaternion)
+          const standX = anchor.position.x + front.x * 2.85 + side.x * 0.72
+          const standZ = anchor.position.z + front.z * 2.85 + side.z * 0.72
+          scene.avatar.halt()
+          scene.avatar.object.position.set(standX, 0, standZ)
+          const dirX = anchor.position.x - standX
+          const dirZ = anchor.position.z - standZ
+          scene.avatar.frame(Math.atan2(-dirX, -dirZ), 0.22, 3.5)
+          scene.avatar.writeCamera(scene.camera, 1)
+          scene.composer.render()
+          return true
+        },
+        featuredId: () => scene.featuredId,
+        focusNiche: (niche: number) => {
+          const anchor = scene.layout.anchors.find((item) => item.index === niche)
+          if (!anchor) {
+            return false
+          }
+          scene.avatar.halt()
+          const len = Math.hypot(anchor.position.x, anchor.position.z) || 1
+          const stand = Math.max(len - 2.8, 1.8)
+          const sx = (anchor.position.x / len) * stand
+          const sz = (anchor.position.z / len) * stand
+          scene.avatar.object.position.set(sx, 0, sz)
+          const dx = anchor.position.x - sx
+          const dz = anchor.position.z - sz
+          scene.avatar.frame(Math.atan2(-dx, -dz), 0.42, 3.6)
+          scene.avatar.writeCamera(scene.camera, 1)
+          scene.composer.render()
+          return true
+        },
+        anchors: (limit = 8) =>
+          scene.layout.anchors.slice(0, limit).map((anchor) => ({
+            index: anchor.index,
+            x: Number(anchor.position.x.toFixed(2)),
+            y: Number(anchor.position.y.toFixed(2)),
+            z: Number(anchor.position.z.toFixed(2)),
+          })),
+        stand: (x: number, z: number, yaw: number) => {
+          scene.avatar.halt()
+          scene.avatar.object.position.set(x, 0, z)
+          scene.avatar.frame(yaw, 0.42, 5.2)
+          scene.avatar.writeCamera(scene.camera, 1)
+          scene.composer.render()
+        },
         place: (x: number, z: number) => {
           scene.avatar.walkTo(new THREE.Vector3(x, 0, z))
         },

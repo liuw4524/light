@@ -1,52 +1,56 @@
-import { fetchMemorial, type MemorialDetail } from '../api/client.ts'
-import { setSelectedMemorial } from '../state/index.ts'
+import { ApiError, fetchMemorial, fetchTributes, postTribute } from '../api/client.ts'
+import type { MemorialDetail, Tribute } from '../api/types.ts'
 import { silhouetteDataUrl } from '../scene/silhouette.ts'
+import { getVisitorId } from '../state/visitor.ts'
+import { setSelectedMemorial } from '../state/index.ts'
+import { el } from './dom.ts'
+import { pushLayer } from './layers.ts'
+import { validateAuthor, validateTributeText } from './memorialForm.ts'
+
+export interface DetailDrawerOptions {
+  notify: (message: string) => void
+  onEdit: (detail: MemorialDetail) => void
+}
 
 /**
- * 点相框后的 2D 纪念页。详情走 src/api，不在场景里发请求。
+ * 点相框后的 2D 纪念页。点烛、献花、留言都走 src/api。
  */
 export class DetailDrawer {
   private readonly root: HTMLElement
   private readonly body: HTMLElement
   private readonly title: HTMLElement
   private token = 0
+  private currentId: number | null = null
+  private detail: MemorialDetail | null = null
+  private tributes: Tribute[] = []
+  private releaseLayer: (() => void) | null = null
+  private candles = 0
+  private flowers = 0
+  private busyAction = false
+  private readonly options: DetailDrawerOptions
 
-  constructor(parent: HTMLElement) {
-    this.root = document.createElement('aside')
-    this.root.className = 'detail-drawer'
+  constructor(parent: HTMLElement, options: DetailDrawerOptions) {
+    this.options = options
+    this.root = el('aside', 'detail-drawer')
     this.root.dataset.open = 'false'
     this.root.hidden = true
 
-    const backdrop = document.createElement('button')
+    const backdrop = el('button', 'detail-drawer__backdrop')
     backdrop.type = 'button'
-    backdrop.className = 'detail-drawer__backdrop'
     backdrop.setAttribute('aria-label', '关闭纪念')
 
-    const panel = document.createElement('section')
-    panel.className = 'detail-drawer__panel'
+    const panel = el('section', 'detail-drawer__panel')
     panel.setAttribute('role', 'dialog')
     panel.setAttribute('aria-modal', 'true')
     panel.setAttribute('aria-labelledby', 'detail-name')
 
-    const header = document.createElement('header')
-    header.className = 'detail-drawer__header'
-
-    const kicker = document.createElement('p')
-    kicker.className = 'detail-drawer__kicker'
-    kicker.textContent = '爪迹 · 一份纪念'
-
-    const close = document.createElement('button')
+    const header = el('header', 'detail-drawer__header')
+    const kicker = el('p', 'detail-drawer__kicker', '爪迹 · 一份纪念')
+    const close = el('button', 'detail-drawer__close', '关闭')
     close.type = 'button'
-    close.className = 'detail-drawer__close'
-    close.textContent = '关闭'
-
-    this.title = document.createElement('h2')
+    this.title = el('h2', 'detail-drawer__title', '纪念')
     this.title.id = 'detail-name'
-    this.title.className = 'detail-drawer__title'
-    this.title.textContent = '纪念'
-
-    this.body = document.createElement('div')
-    this.body.className = 'detail-drawer__body'
+    this.body = el('div', 'detail-drawer__body')
 
     header.append(kicker, close)
     panel.append(header, this.title, this.body)
@@ -55,62 +59,117 @@ export class DetailDrawer {
 
     backdrop.addEventListener('click', () => this.close())
     close.addEventListener('click', () => this.close())
-    window.addEventListener('keydown', this.onKeydown)
   }
 
   open(id: number): void {
     this.token += 1
     const token = this.token
+    this.currentId = id
     setSelectedMemorial(id)
     this.root.hidden = false
     this.root.dataset.open = 'true'
+    if (!this.releaseLayer) {
+      this.releaseLayer = pushLayer(() => this.close())
+    }
     this.title.textContent = '正在翻开…'
-    this.body.replaceChildren(this.note('正在翻开这份纪念…'))
+    this.body.replaceChildren(note('正在翻开这份纪念…'))
     void this.load(id, token)
   }
 
   close(): void {
     this.token += 1
+    this.currentId = null
+    this.detail = null
     setSelectedMemorial(null)
     this.root.dataset.open = 'false'
     this.root.hidden = true
+    this.releaseLayer?.()
+    this.releaseLayer = null
   }
 
-  dispose(): void {
-    window.removeEventListener('keydown', this.onKeydown)
-    this.root.remove()
-  }
-
-  private readonly onKeydown = (event: KeyboardEvent): void => {
-    if (event.key === 'Escape' && this.root.dataset.open === 'true') {
+  closeIf(id: number): void {
+    if (this.currentId === id) {
       this.close()
     }
   }
 
+  showDetail(detail: MemorialDetail): void {
+    if (this.currentId !== detail.id || this.root.hidden) {
+      return
+    }
+    this.detail = detail
+    this.candles = detail.candles
+    this.flowers = detail.flowers
+    this.render()
+  }
+
+  applyCounts(id: number, candles: number, flowers: number): void {
+    if (this.currentId !== id || this.root.hidden) {
+      return
+    }
+    if (candles >= this.candles) {
+      this.candles = candles
+    }
+    if (flowers >= this.flowers) {
+      this.flowers = flowers
+    }
+    const candleNode = this.body.querySelector('[data-candles]')
+    const flowerNode = this.body.querySelector('[data-flowers]')
+    if (candleNode) {
+      candleNode.textContent = String(this.candles)
+    }
+    if (flowerNode) {
+      flowerNode.textContent = String(this.flowers)
+    }
+    if (this.detail) {
+      this.detail = { ...this.detail, candles: this.candles, flowers: this.flowers }
+    }
+  }
+
+  dispose(): void {
+    this.releaseLayer?.()
+    this.releaseLayer = null
+    this.root.remove()
+  }
+
   private async load(id: number, token: number): Promise<void> {
     try {
-      const detail = await fetchMemorial(id)
+      const [detail, tributes] = await Promise.all([fetchMemorial(id), fetchTributes(id)])
       if (token !== this.token) {
         return
       }
-      this.render(detail)
+      this.detail = detail
+      this.tributes = tributes
+      this.candles = detail.candles
+      this.flowers = detail.flowers
+      this.render()
     } catch (error) {
       if (token !== this.token) {
         return
       }
       const message = error instanceof Error ? error.message : '暂时打不开这份纪念'
       this.title.textContent = '没有打开'
-      this.body.replaceChildren(this.note(message))
+      this.body.replaceChildren(note(message))
     }
   }
 
-  private render(detail: MemorialDetail): void {
+  private render(): void {
+    const detail = this.detail
+    if (!detail) {
+      return
+    }
     this.title.textContent = detail.pet_name
-    const figure = document.createElement('figure')
-    figure.className = 'detail-drawer__figure'
+    this.body.replaceChildren(
+      this.figure(detail),
+      this.meta(detail),
+      ...(detail.message ? [quote(detail.message)] : []),
+      this.tributeSection(),
+    )
+  }
 
-    const image = document.createElement('img')
-    image.className = 'detail-drawer__photo'
+  private figure(detail: MemorialDetail): HTMLElement {
+    const figure = el('figure', 'detail-drawer__figure')
+    const image = el('img', 'detail-drawer__photo')
     const fallback = silhouetteDataUrl(detail.species)
     if (detail.has_photo && detail.photo_url) {
       image.src = detail.photo_url
@@ -123,12 +182,13 @@ export class DetailDrawer {
       image.src = fallback
       image.alt = `${detail.pet_name}还没有照片，这是剪影`
     }
-    figure.appendChild(image)
+    figure.append(image)
+    return figure
+  }
 
-    const meta = document.createElement('dl')
-    meta.className = 'detail-drawer__meta'
-    const floor = detail.floor ?? 1
-    appendRow(meta, '位置', `${floor} 楼 · 第 ${detail.niche + 1} 号壁龛`)
+  private meta(detail: MemorialDetail): HTMLElement {
+    const meta = el('dl', 'detail-drawer__meta')
+    appendRow(meta, '位置', `${detail.floor ?? 1} 楼 · 第 ${detail.niche + 1} 号壁龛`)
     if (detail.species) {
       appendRow(meta, '物种', detail.species)
     }
@@ -141,30 +201,272 @@ export class DetailDrawer {
     if (detail.owner_name) {
       appendRow(meta, '主人', detail.owner_name)
     }
-
-    const pieces: HTMLElement[] = [figure, meta]
-    if (detail.message) {
-      const quote = document.createElement('blockquote')
-      quote.className = 'detail-drawer__message'
-      quote.textContent = detail.message
-      pieces.push(quote)
-    }
-
-    this.body.replaceChildren(...pieces)
+    return meta
   }
 
-  private note(text: string): HTMLParagraphElement {
-    const paragraph = document.createElement('p')
-    paragraph.className = 'detail-drawer__note'
-    paragraph.textContent = text
-    return paragraph
+  private tributeSection(): HTMLElement {
+    const section = el('section', 'tribute')
+    const counts = el('div', 'tribute__counts')
+    const candleCount = el('span', 'tribute__count')
+    candleCount.append('蜡烛 ', strongCount('data-candles', this.candles, 'detail-candles'))
+    const flowerCount = el('span', 'tribute__count')
+    flowerCount.append('鲜花 ', strongCount('data-flowers', this.flowers, 'detail-flowers'))
+    counts.append(candleCount, flowerCount)
+
+    const actions = el('div', 'tribute__actions')
+    const candle = el('button', 'button button-primary', '点一支蜡烛')
+    candle.type = 'button'
+    candle.id = 'light-candle'
+    const flower = el('button', 'button button-primary', '献一朵花')
+    flower.type = 'button'
+    flower.id = 'offer-flower'
+    actions.append(candle, flower)
+
+    const status = el('p', 'tribute__status')
+    status.id = 'tribute-status'
+    status.hidden = true
+
+    const form = el('form', 'tribute__form')
+    form.id = 'tribute-form'
+    form.noValidate = true
+    const authorLabel = el('label', 'field')
+    authorLabel.append(el('span', 'field__label', '称呼（选填）'))
+    const author = el('input', 'field__control')
+    author.id = 'tribute-author'
+    author.name = 'author'
+    author.maxLength = 20
+    author.placeholder = '可不填，我们会起一个温柔的称呼'
+    author.autocomplete = 'off'
+    const authorError = el('p', 'field-error')
+    authorError.dataset.errorFor = 'author'
+    authorError.hidden = true
+    authorLabel.append(author, authorError)
+
+    const textLabel = el('label', 'field')
+    textLabel.append(el('span', 'field__label', '留言'))
+    const text = el('textarea', 'field__control')
+    text.id = 'tribute-text'
+    text.name = 'text'
+    text.rows = 3
+    text.maxLength = 200
+    text.placeholder = '写下一句想对它说的话'
+    const textError = el('p', 'field-error')
+    textError.dataset.errorFor = 'text'
+    textError.hidden = true
+    textLabel.append(text, textError)
+
+    const submit = el('button', 'button button-primary', '留下这句话')
+    submit.type = 'submit'
+    submit.id = 'tribute-submit'
+    form.append(authorLabel, textLabel, submit)
+
+    const list = el('div', 'tribute__list')
+    list.id = 'tribute-list'
+    this.fillMessages(list)
+
+    const edit = el('button', 'button button-quiet tribute__edit', '凭密钥编辑')
+    edit.type = 'button'
+    edit.id = 'edit-with-key'
+
+    section.append(counts, actions, status, form, list, edit)
+
+    candle.addEventListener('click', () => {
+      void this.sendAction('candle', candle, '点亮中…', '点一支蜡烛', '已为它点亮一支蜡烛')
+    })
+    flower.addEventListener('click', () => {
+      void this.sendAction('flower', flower, '献花中…', '献一朵花', '已献上一朵花')
+    })
+    form.addEventListener('submit', (event) => {
+      event.preventDefault()
+      void this.sendMessage(author, text, authorError, textError, submit)
+    })
+    edit.addEventListener('click', () => {
+      if (this.detail) {
+        this.options.onEdit(this.detail)
+      }
+    })
+    return section
+  }
+
+  private fillMessages(list: HTMLElement): void {
+    const messages = this.tributes.filter((item) => item.kind === 'message')
+    list.replaceChildren()
+    if (messages.length === 0) {
+      list.append(el('p', 'tribute__empty', '还没有留言。若你想念它，可以在这里留一句。'))
+      return
+    }
+    for (const item of messages) {
+      list.append(messageCard(item))
+    }
+  }
+
+  private async sendAction(
+    kind: 'candle' | 'flower',
+    button: HTMLButtonElement,
+    pending: string,
+    restore: string,
+    success: string,
+  ): Promise<void> {
+    const detail = this.detail
+    if (!detail || this.busyAction) {
+      return
+    }
+    this.busyAction = true
+    button.disabled = true
+    button.textContent = pending
+    this.setStatus(null)
+    try {
+      const result = await postTribute(detail.id, { kind, visitor_id: getVisitorId() })
+      this.applyCounts(detail.id, result.candles, result.flowers)
+      this.setStatus(success)
+      this.options.notify(success)
+    } catch (error) {
+      const message = errorText(error, '这次没有送出，请再试一次。')
+      this.setStatus(message)
+      this.options.notify(message)
+    } finally {
+      this.busyAction = false
+      button.disabled = false
+      button.textContent = restore
+    }
+  }
+
+  private async sendMessage(
+    author: HTMLInputElement,
+    text: HTMLTextAreaElement,
+    authorError: HTMLElement,
+    textError: HTMLElement,
+    submit: HTMLButtonElement,
+  ): Promise<void> {
+    const detail = this.detail
+    if (!detail || this.busyAction) {
+      return
+    }
+    authorError.hidden = true
+    textError.hidden = true
+    const authorProblem = validateAuthor(author.value)
+    const textProblem = validateTributeText(text.value)
+    if (authorProblem) {
+      authorError.hidden = false
+      authorError.textContent = authorProblem
+    }
+    if (textProblem) {
+      textError.hidden = false
+      textError.textContent = textProblem
+    }
+    if (authorProblem || textProblem) {
+      return
+    }
+
+    this.busyAction = true
+    submit.disabled = true
+    submit.textContent = '送出中…'
+    try {
+      const payload: { kind: 'message'; text: string; visitor_id: string; author?: string } = {
+        kind: 'message',
+        text: text.value.trim(),
+        visitor_id: getVisitorId(),
+      }
+      const nickname = author.value.trim()
+      if (nickname !== '') {
+        payload.author = nickname
+      }
+      const result = await postTribute(detail.id, payload)
+      this.tributes = [result.tribute, ...this.tributes.filter((item) => item.id !== result.tribute.id)]
+      text.value = ''
+      const list = this.body.querySelector('#tribute-list')
+      if (list instanceof HTMLElement) {
+        this.fillMessages(list)
+      }
+      this.setStatus('留言已留下')
+      this.options.notify('留言已留下')
+    } catch (error) {
+      const message = errorText(error, '留言没有送出，请再试一次。')
+      if (error instanceof ApiError && error.fields.text) {
+        textError.hidden = false
+        textError.textContent = error.fields.text
+      }
+      this.setStatus(message)
+      this.options.notify(message)
+    } finally {
+      this.busyAction = false
+      submit.disabled = false
+      submit.textContent = '留下这句话'
+    }
+  }
+
+  private setStatus(message: string | null): void {
+    const status = this.body.querySelector('#tribute-status')
+    if (!(status instanceof HTMLElement)) {
+      return
+    }
+    if (!message) {
+      status.hidden = true
+      status.textContent = ''
+      return
+    }
+    status.hidden = false
+    status.textContent = message
   }
 }
 
-function appendRow(list: HTMLDListElement, label: string, value: string): void {
-  const term = document.createElement('dt')
-  term.textContent = label
-  const description = document.createElement('dd')
-  description.textContent = value
+function note(text: string): HTMLParagraphElement {
+  return el('p', 'detail-drawer__note', text)
+}
+
+function quote(text: string): HTMLQuoteElement {
+  const block = el('blockquote', 'detail-drawer__message', text)
+  return block
+}
+
+function strongCount(datasetKey: 'data-candles' | 'data-flowers', value: number, id: string): HTMLElement {
+  const node = el('strong', undefined, String(value))
+  node.id = id
+  if (datasetKey === 'data-candles') {
+    node.dataset.candles = 'true'
+  } else {
+    node.dataset.flowers = 'true'
+  }
+  return node
+}
+
+function appendRow(list: HTMLElement, label: string, value: string): void {
+  const term = el('dt', undefined, label)
+  const description = el('dd', undefined, value)
   list.append(term, description)
+}
+
+function messageCard(item: Tribute): HTMLElement {
+  const card = el('article', 'tribute-card')
+  const header = el('header', 'tribute-card__header')
+  header.append(el('strong', undefined, item.author || '一位朋友'))
+  const when = formatWhen(item.created_at)
+  if (when) {
+    header.append(el('time', 'tribute-card__time', when))
+  }
+  card.append(header, el('p', 'tribute-card__text', item.text ?? ''))
+  return card
+}
+
+function formatWhen(value: string | null): string {
+  if (!value) {
+    return ''
+  }
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) {
+    return ''
+  }
+  const hour = String(date.getHours()).padStart(2, '0')
+  const minute = String(date.getMinutes()).padStart(2, '0')
+  return `${date.getMonth() + 1}月${date.getDate()}日 ${hour}:${minute}`
+}
+
+function errorText(error: unknown, fallback: string): string {
+  if (error instanceof ApiError) {
+    return error.message
+  }
+  if (error instanceof Error && /\p{Script=Han}/u.test(error.message)) {
+    return error.message
+  }
+  return fallback
 }
