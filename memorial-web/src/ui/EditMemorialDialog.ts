@@ -305,6 +305,8 @@ function showFailure(form: HTMLFormElement, error: unknown, fallback: string): v
     }
     if (error.status === 403) {
       setFieldMessage(form, 'edit_key', error.message)
+      setFieldMessage(form, 'form', null)
+      return
     }
     setFieldMessage(form, 'form', error.message)
     return

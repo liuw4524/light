@@ -37,6 +37,9 @@ const hall = new HallScene(sceneRoot, {
   onCandle: (memorialId) => {
     void lightFromHall(memorialId)
   },
+  onEmptyCandle: () => {
+    notify('这个位置还没有纪念')
+  },
 })
 
 const drawer = new DetailDrawer(app, {

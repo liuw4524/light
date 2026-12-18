@@ -312,6 +312,11 @@ function placeCandles(
     hit.position.y = 0.12
     hit.userData = { kind: 'candle', candleIndex: index }
     rig.add(unlit, lit, hit)
+    // 树边这一圈是庭院装饰，不对应某一只壁龛。点壁龛旁的蜡烛才记数。
+    const ignoreRaycast = () => {}
+    rig.traverse((child) => {
+      child.raycast = ignoreRaycast
+    })
     parent.add(rig)
     rigs.push({ index, unlit, lit, litState })
   }
