@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Middleware\ReadableJson;
+use App\Http\Middleware\ResolveAccount;
 use App\Models\Memorial;
 use App\Services\InvalidPhotoException;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
@@ -19,6 +20,9 @@ return Application::configure(basePath: dirname(__DIR__))
         health: '/up',
     )
     ->withMiddleware(function (Middleware $middleware): void {
+        $middleware->alias([
+            'account' => ResolveAccount::class,
+        ]);
         $middleware->api(append: [
             ReadableJson::class,
         ]);

@@ -66,4 +66,23 @@ final class MemorialPayload
             'eternal' => $memorial->eternal,
         ];
     }
+
+    /**
+     * 账号下的「我的纪念」。不含编辑密钥，也不含祭奠正文。
+     *
+     * @return array<string, mixed>
+     */
+    public function accountItem(Memorial $memorial): array
+    {
+        $memorial->loadMissing('floor');
+
+        return [
+            'id' => $memorial->id,
+            'handle' => $memorial->handle,
+            'pet_name' => $memorial->pet_name,
+            'species' => $memorial->species,
+            'floor' => $memorial->floor?->number ?? 1,
+            'niche' => $memorial->niche,
+        ];
+    }
 }

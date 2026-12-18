@@ -1,7 +1,15 @@
 import type {
+  AccountMemorial,
+  AccountProfile,
+  ClaimResult,
+  DeviceMemorialKey,
   MemorialCreated,
   MemorialDetail,
   MemorialInput,
+  MergeRejection,
+  SimIdentity,
+  SimIdentityListing,
+  SimLoginResult,
   Tribute,
   TributeKind,
   TributeResult,
@@ -17,15 +25,29 @@ export interface HealthStatus {
 }
 
 export type {
+  AccountMemorial,
+  AccountProfile,
+  ClaimResult,
+  DeviceMemorialKey,
   MemorialCreated,
   MemorialDetail,
   MemorialInput,
+  MergeRejection,
+  SimIdentity,
+  SimIdentityListing,
+  SimLoginResult,
   Tribute,
   TributeKind,
   TributeResult,
   WallItem,
   WallListing,
 } from './types.ts'
+
+let authToken: string | null = null
+
+export function setAuthToken(token: string | null): void {
+  authToken = token && token.trim() !== '' ? token.trim() : null
+}
 
 export class ApiError extends Error {
   readonly status: number
@@ -168,11 +190,89 @@ export async function postTribute(
   return result
 }
 
+export async function fetchSimIdentities(): Promise<SimIdentityListing> {
+  const body = await requestJson('/api/auth/sim', {
+    method: 'GET',
+  }, '验收身份暂时没有加载')
+  const listing = parseSimIdentities(body)
+  if (!listing) {
+    throw new ApiError('验收身份返回了无法识别的内容', 200)
+  }
+  return listing
+}
+
+export async function simLogin(identity: string, memorials: DeviceMemorialKey[]): Promise<SimLoginResult> {
+  const body = await requestJson('/api/auth/sim', {
+    method: 'POST',
+    body: JSON.stringify({ identity, memorials }),
+  }, '没有进入验收身份，请再试一次。')
+  const result = parseSimLogin(body)
+  if (!result) {
+    throw new ApiError('登录结果无法识别。', 200)
+  }
+  return result
+}
+
+export async function fetchAccount(): Promise<AccountProfile> {
+  const body = await requestJson('/api/auth/me', {
+    method: 'GET',
+  }, '登录状态暂时没有读到')
+  if (!isRecord(body)) {
+    throw new ApiError('登录状态无法识别。', 200)
+  }
+  const account = parseAccount(body.account)
+  if (!account) {
+    throw new ApiError('登录状态无法识别。', 200)
+  }
+  return account
+}
+
+export async function logoutAccount(): Promise<void> {
+  await requestJson('/api/auth/logout', {
+    method: 'POST',
+  }, '没有退出，请再试一次。')
+}
+
+export async function fetchAccountMemorials(): Promise<AccountMemorial[]> {
+  const body = await requestJson('/api/me/memorials', {
+    method: 'GET',
+  }, '这个账号的纪念暂时没有加载')
+  if (!isRecord(body)) {
+    throw new ApiError('纪念列表返回了无法识别的内容', 200)
+  }
+  const items = parseAccountMemorialList(body.items)
+  if (!items) {
+    throw new ApiError('纪念列表返回了无法识别的内容', 200)
+  }
+  return items
+}
+
+export async function claimMemorial(editKey: string): Promise<ClaimResult> {
+  const body = await requestJson('/api/me/memorials/claim', {
+    method: 'POST',
+    body: JSON.stringify({ edit_key: editKey }),
+  }, '没有合并成功，请再试一次。')
+  if (!isRecord(body) || typeof body.message !== 'string' || !hasHan(body.message)) {
+    throw new ApiError('合并结果无法识别。', 200)
+  }
+  const memorial = parseAccountMemorial(body.memorial)
+  if (!memorial) {
+    throw new ApiError('合并结果无法识别。', 200)
+  }
+  return {
+    message: body.message,
+    memorial,
+  }
+}
+
 async function requestJson(path: string, init: RequestInit, fallback: string): Promise<unknown> {
   const headers = new Headers(init.headers)
   headers.set('Accept', 'application/json')
   if (init.body !== undefined && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json')
+  }
+  if (authToken && !headers.has('Authorization')) {
+    headers.set('Authorization', `Bearer ${authToken}`)
   }
 
   let response: Response
@@ -381,6 +481,129 @@ function parseTribute(value: unknown): Tribute | null {
     text: optionalString(value.text),
     created_at: optionalString(value.created_at),
   }
+}
+
+function parseSimIdentities(value: unknown): SimIdentityListing | null {
+  if (!isRecord(value) || !Array.isArray(value.identities)) {
+    return null
+  }
+  const identities: SimIdentity[] = []
+  for (const entry of value.identities) {
+    if (!isRecord(entry) || typeof entry.identity !== 'string' || typeof entry.display_name !== 'string') {
+      return null
+    }
+    if (!/^[a-z][a-z0-9_-]{1,32}$/.test(entry.identity) || !hasHan(entry.display_name)) {
+      return null
+    }
+    identities.push({
+      identity: entry.identity,
+      display_name: entry.display_name,
+    })
+  }
+  if (identities.length === 0) {
+    return null
+  }
+  const notice = typeof value.notice === 'string' && hasHan(value.notice)
+    ? value.notice
+    : '验收用模拟身份，没有接通微信。'
+  return { notice, identities }
+}
+
+function parseSimLogin(value: unknown): SimLoginResult | null {
+  if (!isRecord(value) || typeof value.token !== 'string' || value.token.trim() === '') {
+    return null
+  }
+  const account = parseAccount(value.account)
+  if (!account || !isRecord(value.merge)) {
+    return null
+  }
+  const attached = parseIdList(value.merge.attached)
+  const already = parseIdList(value.merge.already)
+  const rejected = parseRejections(value.merge.rejected)
+  const memorials = parseAccountMemorialList(value.memorials)
+  if (!attached || !already || !rejected || !memorials) {
+    return null
+  }
+  return {
+    token: value.token.trim(),
+    account,
+    merge: { attached, already, rejected },
+    memorials,
+  }
+}
+
+function parseAccount(value: unknown): AccountProfile | null {
+  if (!isRecord(value) || typeof value.id !== 'number' || typeof value.identity !== 'string') {
+    return null
+  }
+  if (typeof value.display_name !== 'string' || !hasHan(value.display_name)) {
+    return null
+  }
+  return {
+    id: value.id,
+    identity: value.identity,
+    display_name: value.display_name,
+  }
+}
+
+function parseAccountMemorialList(value: unknown): AccountMemorial[] | null {
+  if (!Array.isArray(value)) {
+    return null
+  }
+  const items: AccountMemorial[] = []
+  for (const entry of value) {
+    const item = parseAccountMemorial(entry)
+    if (!item) {
+      return null
+    }
+    items.push(item)
+  }
+  return items
+}
+
+function parseAccountMemorial(value: unknown): AccountMemorial | null {
+  if (!isRecord(value) || typeof value.id !== 'number' || typeof value.pet_name !== 'string') {
+    return null
+  }
+  if (typeof value.handle !== 'string' || typeof value.species !== 'string') {
+    return null
+  }
+  return {
+    id: value.id,
+    handle: value.handle,
+    pet_name: value.pet_name,
+    species: value.species,
+    floor: typeof value.floor === 'number' ? value.floor : 1,
+    niche: typeof value.niche === 'number' ? value.niche : 0,
+  }
+}
+
+function parseIdList(value: unknown): number[] | null {
+  if (!Array.isArray(value)) {
+    return null
+  }
+  const ids: number[] = []
+  for (const entry of value) {
+    if (typeof entry !== 'number') {
+      return null
+    }
+    ids.push(entry)
+  }
+  return ids
+}
+
+function parseRejections(value: unknown): MergeRejection[] | null {
+  if (!Array.isArray(value)) {
+    return null
+  }
+  const items: MergeRejection[] = []
+  for (const entry of value) {
+    if (!isRecord(entry) || typeof entry.id !== 'number' || typeof entry.message !== 'string' || !hasHan(entry.message)) {
+      return null
+    }
+    items.push({ id: entry.id, message: entry.message })
+  }
+  return items
 }
 
 function hasHan(value: string): boolean {

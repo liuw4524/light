@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Http\MemorialPayload;
 use App\Http\Requests\StoreMemorialRequest;
 use App\Http\Requests\UpdateMemorialRequest;
+use App\Models\Account;
 use App\Models\Memorial;
 use App\Services\EditKeyGuard;
 use App\Services\InvalidPhotoException;
@@ -22,8 +23,13 @@ class MemorialController extends Controller
         MemorialCreator $creator,
         MemorialPayload $payload,
     ): JsonResponse {
+        $account = $request->attributes->get('account');
+
         try {
-            $created = $creator->create($request->validated());
+            $created = $creator->create(
+                $request->validated(),
+                $account instanceof Account ? $account : null,
+            );
         } catch (InvalidPhotoException $exception) {
             return response()->json([
                 'message' => $exception->getMessage(),

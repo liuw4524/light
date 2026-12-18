@@ -1,7 +1,9 @@
 import './style.css'
 import { HallScene } from './scene/HallScene.ts'
 import type { MemorialCreated, MemorialDetail } from './api/types.ts'
+import { consumeSimParam, readMiniEntry } from './state/miniEntry.ts'
 import { forgetMemorial, patchMyMemorial, rememberMemorial } from './state/myMemorials.ts'
+import { clearSession, currentAccount } from './state/session.ts'
 import { getVisitorId } from './state/visitor.ts'
 import { postTribute } from './api/client.ts'
 import { AddPetModal } from './ui/AddPetModal.ts'
@@ -9,7 +11,9 @@ import { DetailDrawer } from './ui/DetailDrawer.ts'
 import { openEditMemorial } from './ui/EditMemorialDialog.ts'
 import { mountHallActions } from './ui/hallActions.ts'
 import { mountHealthBadge } from './ui/healthBadge.ts'
+import { mountMiniEntryBanner } from './ui/miniEntryBanner.ts'
 import { MyMemorialsPanel } from './ui/MyMemorialsPanel.ts'
+import { SimLoginControl } from './ui/simLogin.ts'
 import { mountToaster } from './ui/toast.ts'
 import { mountWalkHint, mountWallStatus } from './ui/walkHint.ts'
 
@@ -80,11 +84,22 @@ syncCandleCounts = (memorialId, candles, flowers) => {
   drawer.applyCounts(memorialId, candles, flowers)
 }
 
+const miniEntry = readMiniEntry(location.search)
+const miniBanner = mountMiniEntryBanner(app)
+
 const addPet = new AddPetModal(app, {
   notify,
+  accountLabel: () => currentAccount()?.display_name ?? null,
+  onUnauthorized: () => {
+    clearSession()
+    simLogin.sync()
+    miniBanner.sync()
+    notify('登录已失效，请重新用验收身份进入。')
+  },
   onCreated: async (created) => {
     rememberCreated(created)
     await hall.reload()
+    mine.refresh()
   },
   onView: (id) => {
     drawer.open(id)
@@ -109,7 +124,28 @@ const mine = new MyMemorialsPanel(app, {
     drawer.closeIf(id)
     void hall.reload()
   },
+  onSessionLost: () => {
+    simLogin.sync()
+    miniBanner.sync()
+    notify('登录已失效，请重新用验收身份进入。')
+  },
 })
+
+const simLogin = new SimLoginControl(app, {
+  notify,
+  onChanged: () => {
+    miniBanner.sync()
+    mine.refresh()
+  },
+})
+
+if (miniEntry.fromMiniProgram && miniEntry.sim) {
+  void simLogin.enter(miniEntry.sim).then((result) => {
+    consumeSimParam()
+    miniBanner.sync()
+    notify(result.message)
+  })
+}
 
 mountHallActions(app, {
   onAdd: () => addPet.open(),

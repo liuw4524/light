@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Models\Account;
 use App\Models\Memorial;
 use Illuminate\Support\Facades\DB;
 
@@ -18,7 +19,7 @@ final class MemorialCreator
      * @param  array<string, mixed>  $input
      * @return array{memorial: Memorial, edit_key: string}
      */
-    public function create(array $input): array
+    public function create(array $input, ?Account $account = null): array
     {
         $binary = null;
         $encoded = $input['photo_base64'] ?? null;
@@ -28,7 +29,7 @@ final class MemorialCreator
 
         $editKey = EditKey::generate();
 
-        $memorial = DB::transaction(function () use ($input, $editKey, $binary): Memorial {
+        $memorial = DB::transaction(function () use ($input, $editKey, $binary, $account): Memorial {
             [$floor, $niche] = $this->floors->allocate();
 
             $memorial = new Memorial;
@@ -50,6 +51,7 @@ final class MemorialCreator
                 'has_photo' => false,
                 'photo_v' => 0,
                 'eternal' => false,
+                'account_id' => $account?->id,
             ]);
             $memorial->save();
 
