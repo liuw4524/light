@@ -36,4 +36,18 @@ final class MemorialSettings
 
         return $max > 0 ? $max : 5 * 1024 * 1024;
     }
+
+    public static function tributeRateMax(): int
+    {
+        $max = (int) config('memorial.tribute_rate_max', 5);
+
+        return $max >= 1 ? $max : 5;
+    }
+
+    public static function tributeRateSeconds(): int
+    {
+        $seconds = (int) config('memorial.tribute_rate_seconds', 15);
+
+        return $seconds >= 1 ? $seconds : 15;
+    }
 }

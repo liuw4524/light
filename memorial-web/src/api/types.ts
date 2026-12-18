@@ -37,3 +37,32 @@ export interface MemorialDetail {
   handle: string
   cc: string | null
 }
+
+export interface MemorialCreated extends MemorialDetail {
+  edit_key: string
+}
+
+export interface MemorialInput {
+  pet_name: string
+  species: string
+  born?: string | null
+  passed?: string | null
+  message?: string | null
+  photo_base64?: string | null
+}
+
+export type TributeKind = 'candle' | 'flower' | 'message'
+
+export interface Tribute {
+  id: number
+  kind: TributeKind
+  author: string
+  text: string | null
+  created_at: string | null
+}
+
+export interface TributeResult {
+  tribute: Tribute
+  candles: number
+  flowers: number
+}

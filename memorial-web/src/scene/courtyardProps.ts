@@ -139,6 +139,30 @@ export function togglePropCandle(parent: THREE.Group, index: number): void {
   candle.lit.visible = candle.litState
 }
 
+/** 点亮后保持烛火和暖光。模型还在加载时先记下，装好后再亮。 */
+export function lightPropCandle(parent: THREE.Group, index: number): void {
+  const pending = pendingCandles(parent)
+  pending.add(index)
+  const candles = parent.userData.candles as CandleRig[] | undefined
+  const candle = candles?.find((entry) => entry.index === index)
+  if (!candle) {
+    return
+  }
+  candle.litState = true
+  candle.unlit.visible = false
+  candle.lit.visible = true
+}
+
+function pendingCandles(parent: THREE.Group): Set<number> {
+  const existing = parent.userData.pendingCandles
+  if (existing instanceof Set) {
+    return existing
+  }
+  const created = new Set<number>()
+  parent.userData.pendingCandles = created
+  return created
+}
+
 export function isPropCandleLit(parent: THREE.Group, index: number): boolean {
   const candles = parent.userData.candles as CandleRig[] | undefined
   return candles?.find((entry) => entry.index === index)?.litState === true
@@ -271,7 +295,9 @@ function placeCandles(
     const unlit = unlitTemplate.clone(true)
     unlit.userData = { kind: 'candle', candleIndex: index }
     const lit = (litTemplate ?? unlitTemplate).clone(true)
-    lit.visible = litTemplate !== null ? false : false
+    const litState = pendingCandles(parent).has(index)
+    lit.visible = litState
+    unlit.visible = !litState
     lit.userData = { kind: 'candle', candleIndex: index }
     boostFlame(lit)
 
@@ -287,7 +313,7 @@ function placeCandles(
     hit.userData = { kind: 'candle', candleIndex: index }
     rig.add(unlit, lit, hit)
     parent.add(rig)
-    rigs.push({ index, unlit, lit, litState: false })
+    rigs.push({ index, unlit, lit, litState })
   }
 
   parent.userData.candles = rigs

@@ -1,4 +1,13 @@
-import type { MemorialDetail, WallItem, WallListing } from './types.ts'
+import type {
+  MemorialCreated,
+  MemorialDetail,
+  MemorialInput,
+  Tribute,
+  TributeKind,
+  TributeResult,
+  WallItem,
+  WallListing,
+} from './types.ts'
 
 const DEFAULT_API_BASE_URL = 'http://127.0.0.1:8000'
 
@@ -7,7 +16,28 @@ export interface HealthStatus {
   service: string
 }
 
-export type { MemorialDetail, WallItem, WallListing } from './types.ts'
+export type {
+  MemorialCreated,
+  MemorialDetail,
+  MemorialInput,
+  Tribute,
+  TributeKind,
+  TributeResult,
+  WallItem,
+  WallListing,
+} from './types.ts'
+
+export class ApiError extends Error {
+  readonly status: number
+  readonly fields: Readonly<Record<string, string>>
+
+  constructor(message: string, status: number, fields: Record<string, string> = {}) {
+    super(message)
+    this.name = 'ApiError'
+    this.status = status
+    this.fields = fields
+  }
+}
 
 export function getApiBaseUrl(): string {
   const configured = import.meta.env.VITE_API_BASE_URL
@@ -79,6 +109,116 @@ export async function fetchMemorial(id: number | string): Promise<MemorialDetail
   }
 
   return detail
+}
+
+export async function createMemorial(input: MemorialInput): Promise<MemorialCreated> {
+  const body = await requestJson('/api/memorials', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  }, '纪念没有创建成功，请再试一次。')
+  const created = parseMemorialCreated(body)
+  if (!created) {
+    throw new ApiError('纪念创建后的内容无法识别。', 201)
+  }
+  return created
+}
+
+export async function updateMemorial(
+  id: number,
+  input: MemorialInput,
+  editKey: string,
+): Promise<MemorialDetail> {
+  const body = await requestJson(`/api/memorials/${encodeURIComponent(String(id))}`, {
+    method: 'PATCH',
+    body: JSON.stringify({ ...input, edit_key: editKey }),
+  }, '修改没有保存，请再试一次。')
+  const detail = parseMemorialDetail(body)
+  if (!detail) {
+    throw new ApiError('修改后的纪念内容无法识别。', 200)
+  }
+  return detail
+}
+
+export async function deleteMemorial(id: number, editKey: string): Promise<void> {
+  await requestJson(`/api/memorials/${encodeURIComponent(String(id))}`, {
+    method: 'DELETE',
+    body: JSON.stringify({ edit_key: editKey }),
+  }, '没有删除成功，请再试一次。')
+}
+
+export async function fetchTributes(id: number): Promise<Tribute[]> {
+  const body = await requestJson(`/api/memorials/${encodeURIComponent(String(id))}/tributes?limit=50`, {
+    method: 'GET',
+  }, '留言暂时没有加载')
+  return parseTributes(body)
+}
+
+export async function postTribute(
+  id: number,
+  input: { kind: TributeKind; author?: string; text?: string; visitor_id: string },
+): Promise<TributeResult> {
+  const body = await requestJson(`/api/memorials/${encodeURIComponent(String(id))}/tributes`, {
+    method: 'POST',
+    body: JSON.stringify(input),
+  }, '这次没有送出，请再试一次。')
+  const result = parseTributeResult(body)
+  if (!result) {
+    throw new ApiError('祭奠结果无法识别。', 201)
+  }
+  return result
+}
+
+async function requestJson(path: string, init: RequestInit, fallback: string): Promise<unknown> {
+  const headers = new Headers(init.headers)
+  headers.set('Accept', 'application/json')
+  if (init.body !== undefined && !headers.has('Content-Type')) {
+    headers.set('Content-Type', 'application/json')
+  }
+
+  let response: Response
+  try {
+    response = await fetch(`${getApiBaseUrl()}${path}`, {
+      ...init,
+      headers,
+    })
+  } catch {
+    throw new ApiError('网络不太稳定，请再试一次。', 0)
+  }
+
+  const body = await readBody(response)
+  if (!response.ok) {
+    throw toApiError(body, response.status, fallback)
+  }
+  return body
+}
+
+async function readBody(response: Response): Promise<unknown> {
+  const text = await response.text()
+  if (text.trim() === '') {
+    return null
+  }
+  try {
+    return JSON.parse(text) as unknown
+  } catch {
+    return null
+  }
+}
+
+function toApiError(body: unknown, status: number, fallback: string): ApiError {
+  const record = isRecord(body) ? body : null
+  const rawMessage = record && typeof record.message === 'string' ? record.message.trim() : ''
+  const message = hasHan(rawMessage) ? rawMessage : fallback
+  const fields: Record<string, string> = {}
+  const errors = record?.errors
+  if (isRecord(errors)) {
+    for (const [key, value] of Object.entries(errors)) {
+      const first = Array.isArray(value) ? value[0] : value
+      if (typeof first === 'string' && hasHan(first)) {
+        fields[key] = first
+      }
+    }
+  }
+  return new ApiError(message, status, fields)
 }
 
 function resolveResourceUrl(value: string): string {
@@ -184,6 +324,67 @@ function parseMemorialDetail(value: unknown): MemorialDetail | null {
     handle: value.handle,
     cc: optionalString(value.cc),
   }
+}
+
+function parseMemorialCreated(value: unknown): MemorialCreated | null {
+  const detail = parseMemorialDetail(value)
+  if (!detail || !isRecord(value) || typeof value.edit_key !== 'string' || value.edit_key.trim() === '') {
+    return null
+  }
+  return {
+    ...detail,
+    edit_key: value.edit_key.trim(),
+  }
+}
+
+function parseTributes(value: unknown): Tribute[] {
+  if (!isRecord(value) || !Array.isArray(value.items)) {
+    throw new ApiError('留言列表返回了无法识别的内容', 200)
+  }
+  const items: Tribute[] = []
+  for (const entry of value.items) {
+    const tribute = parseTribute(entry)
+    if (!tribute) {
+      throw new ApiError('留言列表返回了无法识别的内容', 200)
+    }
+    items.push(tribute)
+  }
+  return items
+}
+
+function parseTributeResult(value: unknown): TributeResult | null {
+  if (!isRecord(value)) {
+    return null
+  }
+  const tribute = parseTribute(value.tribute)
+  if (!tribute || typeof value.candles !== 'number' || typeof value.flowers !== 'number') {
+    return null
+  }
+  return {
+    tribute,
+    candles: value.candles,
+    flowers: value.flowers,
+  }
+}
+
+function parseTribute(value: unknown): Tribute | null {
+  if (!isRecord(value) || typeof value.id !== 'number' || typeof value.author !== 'string') {
+    return null
+  }
+  if (value.kind !== 'candle' && value.kind !== 'flower' && value.kind !== 'message') {
+    return null
+  }
+  return {
+    id: value.id,
+    kind: value.kind,
+    author: value.author,
+    text: optionalString(value.text),
+    created_at: optionalString(value.created_at),
+  }
+}
+
+function hasHan(value: string): boolean {
+  return /\p{Script=Han}/u.test(value)
 }
 
 function optionalString(value: unknown): string | null {

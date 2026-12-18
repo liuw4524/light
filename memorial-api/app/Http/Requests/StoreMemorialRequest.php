@@ -4,9 +4,12 @@ namespace App\Http\Requests;
 
 use App\Rules\YearOrDate;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Validator;
 
 class StoreMemorialRequest extends FormRequest
 {
+    use ValidatesMemorialYears;
+
     public function authorize(): bool
     {
         return true;
@@ -49,11 +52,11 @@ class StoreMemorialRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'pet_name' => ['required', 'string', 'max:40'],
-            'species' => ['required', 'string', 'max:32'],
+            'pet_name' => ['required', 'string', 'max:20'],
+            'species' => ['required', 'string', 'max:20'],
             'born' => ['nullable', 'string', new YearOrDate],
             'passed' => ['nullable', 'string', new YearOrDate],
-            'message' => ['nullable', 'string', 'max:2000'],
+            'message' => ['nullable', 'string', 'max:200'],
             'sex' => ['nullable', 'string', 'max:16'],
             'owner_name' => ['nullable', 'string', 'max:40'],
             'cc' => ['nullable', 'string', 'regex:/^[A-Za-z]{2,8}$/'],
@@ -73,12 +76,17 @@ class StoreMemorialRequest extends FormRequest
             'species.required' => '请填写物种。',
             'species.string' => '物种格式不正确。',
             'species.max' => '物种不能超过 :max 个字。',
-            'message.max' => '留言不能超过 :max 个字。',
+            'message.max' => '想说的话不能超过 :max 个字。',
             'sex.max' => '性别不能超过 :max 个字。',
             'owner_name.max' => '主人名字不能超过 :max 个字。',
             'cc.regex' => '地区代码请用字母，例如 CN。',
             'photo_base64.string' => '照片内容无法识别，请上传 jpeg、png 或 webp。',
             'photo_base64.max' => '照片不能超过 5MB。',
         ];
+    }
+
+    public function withValidator(Validator $validator): void
+    {
+        $this->appendYearOrder($validator);
     }
 }

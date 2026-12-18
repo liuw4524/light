@@ -11,6 +11,7 @@ use App\Services\EditKeyGuard;
 use App\Services\InvalidPhotoException;
 use App\Services\MemorialCreator;
 use App\Services\MemorialPhotoStore;
+use App\Services\PhotoInspector;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -45,9 +46,23 @@ class MemorialController extends Controller
         Memorial $memorial,
         EditKeyGuard $guard,
         MemorialPayload $payload,
+        PhotoInspector $inspector,
+        MemorialPhotoStore $photos,
     ): JsonResponse {
         if ($denied = $guard->deny($request, $memorial)) {
             return $denied;
+        }
+
+        $encoded = $request->validated('photo_base64');
+        $binary = null;
+        if (is_string($encoded) && $encoded !== '') {
+            try {
+                $binary = $inspector->fromBase64($encoded);
+            } catch (InvalidPhotoException $exception) {
+                return response()->json([
+                    'message' => $exception->getMessage(),
+                ], 422);
+            }
         }
 
         $memorial->fill($request->safe()->only([
@@ -61,6 +76,10 @@ class MemorialController extends Controller
             'cc',
         ]));
         $memorial->save();
+
+        if ($binary !== null) {
+            $photos->store($memorial, $binary->bytes, $binary->extension);
+        }
 
         $fresh = $memorial->fresh('floor');
 
@@ -77,6 +96,7 @@ class MemorialController extends Controller
             return $denied;
         }
 
+        $memorial->tributes()->delete();
         $photos->delete($memorial);
         $memorial->delete();
 

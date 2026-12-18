@@ -11,9 +11,9 @@ import {
   classifyProp,
   disposeCourtyardProps,
   isPropCandleLit,
+  lightPropCandle,
   mountCourtyardProps,
   setFeaturedMemorial,
-  togglePropCandle,
 } from './courtyardProps.ts'
 import { createGlowMaterial, createGlowSprite, createRadialTexture } from './glowSprite.ts'
 import { HallShell } from './HallShell.ts'
@@ -25,6 +25,7 @@ export interface HallSceneOptions {
   floor?: number
   onOpenMemorial?: (memorialId: number) => void
   onWallStatus?: (message: string | null) => void
+  onCandle?: (memorialId: number) => void
 }
 
 /**
@@ -51,6 +52,8 @@ export class HallScene {
   private readonly resizeObserver: ResizeObserver
   private readonly onOpenMemorial?: (memorialId: number) => void
   private readonly onWallStatus?: (message: string | null) => void
+  private readonly onCandle?: (memorialId: number) => void
+  private featuredId: number | null = null
   private layout: HallLayout
   private readonly floor: number
   private animationId = 0
@@ -68,6 +71,7 @@ export class HallScene {
     this.floor = options.floor ?? 1
     this.onOpenMemorial = options.onOpenMemorial
     this.onWallStatus = options.onWallStatus
+    this.onCandle = options.onCandle
 
     this.scene = new THREE.Scene()
     this.scene.background = new THREE.Color(0x140e32)
@@ -130,6 +134,10 @@ export class HallScene {
     void this.loadWall()
   }
 
+  reload(): Promise<void> {
+    return this.loadWall()
+  }
+
   dispose(): void {
     if (this.disposed) {
       return
@@ -178,7 +186,9 @@ export class HallScene {
         void mountCourtyardProps(this.props, this.layout)
       }
       this.nicheWall.setItems(wall.items)
-      setFeaturedMemorial(this.props, latestMemorial(wall.items))
+      const featured = latestMemorial(wall.items)
+      this.featuredId = featured?.id ?? null
+      setFeaturedMemorial(this.props, featured)
       this.onWallStatus?.(null)
     } catch (error) {
       if (this.disposed) {
@@ -356,7 +366,10 @@ export class HallScene {
     for (const hit of hits) {
       const prop = classifyProp(hit.object)
       if (prop?.type === 'candle') {
-        togglePropCandle(this.props, prop.index)
+        lightPropCandle(this.props, prop.index)
+        if (this.featuredId !== null) {
+          this.onCandle?.(this.featuredId)
+        }
         return
       }
       if (prop?.type === 'detail') {
@@ -412,6 +425,41 @@ export class HallScene {
           }
         },
         candleLit: (index: number) => isPropCandleLit(scene.props, index),
+        candlesReady: () =>
+          Array.isArray(scene.props.userData.candles) && scene.props.userData.candles.length > 0,
+        featuredId: () => scene.featuredId,
+        focusNiche: (niche: number) => {
+          const anchor = scene.layout.anchors.find((item) => item.index === niche)
+          if (!anchor) {
+            return false
+          }
+          scene.avatar.halt()
+          const len = Math.hypot(anchor.position.x, anchor.position.z) || 1
+          const stand = Math.max(len - 2.8, 1.8)
+          const sx = (anchor.position.x / len) * stand
+          const sz = (anchor.position.z / len) * stand
+          scene.avatar.object.position.set(sx, 0, sz)
+          const dx = anchor.position.x - sx
+          const dz = anchor.position.z - sz
+          scene.avatar.frame(Math.atan2(-dx, -dz), 0.42, 3.6)
+          scene.avatar.writeCamera(scene.camera, 1)
+          scene.composer.render()
+          return true
+        },
+        anchors: (limit = 8) =>
+          scene.layout.anchors.slice(0, limit).map((anchor) => ({
+            index: anchor.index,
+            x: Number(anchor.position.x.toFixed(2)),
+            y: Number(anchor.position.y.toFixed(2)),
+            z: Number(anchor.position.z.toFixed(2)),
+          })),
+        stand: (x: number, z: number, yaw: number) => {
+          scene.avatar.halt()
+          scene.avatar.object.position.set(x, 0, z)
+          scene.avatar.frame(yaw, 0.42, 5.2)
+          scene.avatar.writeCamera(scene.camera, 1)
+          scene.composer.render()
+        },
         place: (x: number, z: number) => {
           scene.avatar.walkTo(new THREE.Vector3(x, 0, z))
         },
