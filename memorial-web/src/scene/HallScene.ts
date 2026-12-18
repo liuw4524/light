@@ -69,6 +69,7 @@ export class HallScene {
   private downButton = 0
   private dragging = false
   private disposed = false
+  private paused = false
 
   constructor(container: HTMLElement, options: HallSceneOptions = {}) {
     this.container = container
@@ -143,6 +144,11 @@ export class HallScene {
 
   reload(): Promise<void> {
     return this.loadWall()
+  }
+
+  /** 展示柜打开时停住大厅，避免两套画面抢着画。返回后再继续走。 */
+  setPaused(paused: boolean): void {
+    this.paused = paused
   }
 
   dispose(): void {
@@ -448,6 +454,7 @@ export class HallScene {
         candlesReady: () =>
           Array.isArray(scene.props.userData.candles) && scene.props.userData.candles.length > 0,
         nicheCandle: (niche: number) => scene.nicheCandles.spot(niche),
+        pause: (paused: boolean) => scene.setPaused(paused),
         hideVisitor: (hide: boolean) => {
           scene.avatar.object.visible = !hide
         },
@@ -531,6 +538,9 @@ export class HallScene {
       return
     }
     this.animationId = window.requestAnimationFrame(this.animate)
+    if (this.paused) {
+      return
+    }
     this.timer.update()
     const dt = Math.min(this.timer.getDelta(), 0.05)
     this.avatar.update(dt)

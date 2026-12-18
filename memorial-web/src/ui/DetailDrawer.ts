@@ -1,6 +1,6 @@
-import { ApiError, fetchMemorial, fetchTributes, postTribute } from '../api/client.ts'
-import type { MemorialDetail, Tribute } from '../api/types.ts'
-import { silhouetteDataUrl } from '../scene/silhouette.ts'
+import { ApiError, fetchMemorial, fetchTributes, fetchWall, postTribute } from '../api/client.ts'
+import type { MemorialDetail, Tribute, WallItem } from '../api/types.ts'
+import { DetailVitrine } from '../scene/DetailVitrine.ts'
 import { getVisitorId } from '../state/visitor.ts'
 import { setSelectedMemorial } from '../state/index.ts'
 import { el } from './dom.ts'
@@ -10,19 +10,27 @@ import { validateAuthor, validateTributeText } from './memorialForm.ts'
 export interface DetailDrawerOptions {
   notify: (message: string) => void
   onEdit: (detail: MemorialDetail) => void
+  onOpenChange?: (open: boolean) => void
 }
 
 /**
- * 点相框后的 2D 纪念页。点烛、献花、留言都走 src/api。
+ * 点开已有纪念后的 3D 玻璃展示柜。点烛、献花、留言仍走 src/api，规则与原来一致。
  */
 export class DetailDrawer {
   private readonly root: HTMLElement
+  private readonly stage: HTMLElement
   private readonly body: HTMLElement
   private readonly title: HTMLElement
+  private readonly prevButton: HTMLButtonElement
+  private readonly nextButton: HTMLButtonElement
+  private readonly zoomInButton: HTMLButtonElement
+  private readonly zoomOutButton: HTMLButtonElement
+  private readonly vitrine: DetailVitrine
   private token = 0
   private currentId: number | null = null
   private detail: MemorialDetail | null = null
   private tributes: Tribute[] = []
+  private neighbors: WallItem[] = []
   private releaseLayer: (() => void) | null = null
   private candles = 0
   private flowers = 0
@@ -31,37 +39,61 @@ export class DetailDrawer {
 
   constructor(parent: HTMLElement, options: DetailDrawerOptions) {
     this.options = options
-    this.root = el('aside', 'detail-drawer')
+    this.root = el('section', 'vitrine')
     this.root.dataset.open = 'false'
     this.root.hidden = true
+    this.root.setAttribute('role', 'dialog')
+    this.root.setAttribute('aria-modal', 'true')
+    this.root.setAttribute('aria-labelledby', 'detail-name')
 
-    const backdrop = el('button', 'detail-drawer__backdrop')
-    backdrop.type = 'button'
-    backdrop.setAttribute('aria-label', '关闭纪念')
+    this.stage = el('div', 'vitrine__stage')
+    const toolbar = el('div', 'vitrine__toolbar')
+    const back = el('button', 'button button-ghost', '返回')
+    back.type = 'button'
+    back.id = 'vitrine-back'
+    this.prevButton = el('button', 'button button-ghost', '上一只')
+    this.prevButton.type = 'button'
+    this.prevButton.id = 'vitrine-prev'
+    this.zoomInButton = el('button', 'button button-ghost', '放大')
+    this.zoomInButton.type = 'button'
+    this.zoomInButton.id = 'vitrine-zoom-in'
+    this.zoomOutButton = el('button', 'button button-ghost', '缩小')
+    this.zoomOutButton.type = 'button'
+    this.zoomOutButton.id = 'vitrine-zoom-out'
+    this.nextButton = el('button', 'button button-ghost', '下一只')
+    this.nextButton.type = 'button'
+    this.nextButton.id = 'vitrine-next'
+    toolbar.append(back, this.prevButton, this.zoomInButton, this.zoomOutButton, this.nextButton)
+    this.stage.append(toolbar)
 
-    const panel = el('section', 'detail-drawer__panel')
-    panel.setAttribute('role', 'dialog')
-    panel.setAttribute('aria-modal', 'true')
-    panel.setAttribute('aria-labelledby', 'detail-name')
-
-    const header = el('header', 'detail-drawer__header')
-    const kicker = el('p', 'detail-drawer__kicker', '爪迹 · 一份纪念')
-    const close = el('button', 'detail-drawer__close', '关闭')
-    close.type = 'button'
-    this.title = el('h2', 'detail-drawer__title', '纪念')
+    const panel = el('aside', 'vitrine__panel')
+    const kicker = el('p', 'vitrine__kicker', '爪迹 · 玻璃展示柜')
+    this.title = el('h2', 'vitrine__title', '纪念')
     this.title.id = 'detail-name'
-    this.body = el('div', 'detail-drawer__body')
+    this.body = el('div', 'vitrine__body')
+    panel.append(kicker, this.title, this.body)
 
-    header.append(kicker, close)
-    panel.append(header, this.title, this.body)
-    this.root.append(backdrop, panel)
+    this.root.append(this.stage, panel)
     parent.appendChild(this.root)
 
-    backdrop.addEventListener('click', () => this.close())
-    close.addEventListener('click', () => this.close())
+    this.vitrine = new DetailVitrine(this.stage, {
+      onZoom: () => this.syncZoom(),
+      onPhoto: (kind) => {
+        this.root.dataset.photo = kind
+      },
+    })
+
+    back.addEventListener('click', () => this.close())
+    this.prevButton.addEventListener('click', () => this.step(-1))
+    this.nextButton.addEventListener('click', () => this.step(1))
+    this.zoomInButton.addEventListener('click', () => this.vitrine.zoomIn())
+    this.zoomOutButton.addEventListener('click', () => this.vitrine.zoomOut())
+    this.syncZoom()
+    this.syncNav()
   }
 
   open(id: number): void {
+    const first = this.root.hidden
     this.token += 1
     const token = this.token
     this.currentId = id
@@ -71,20 +103,36 @@ export class DetailDrawer {
     if (!this.releaseLayer) {
       this.releaseLayer = pushLayer(() => this.close())
     }
-    this.title.textContent = '正在翻开…'
-    this.body.replaceChildren(note('正在翻开这份纪念…'))
+    if (first) {
+      this.vitrine.resetView()
+      this.title.textContent = '正在翻开…'
+      this.body.replaceChildren(note('正在翻开这份纪念…'))
+      this.options.onOpenChange?.(true)
+    } else {
+      this.setStatus('正在翻开旁边的纪念…')
+    }
+    this.vitrine.start()
+    window.requestAnimationFrame(() => this.vitrine.start())
     void this.load(id, token)
   }
 
   close(): void {
+    const wasOpen = !this.root.hidden
     this.token += 1
     this.currentId = null
     this.detail = null
+    this.tributes = []
+    this.neighbors = []
     setSelectedMemorial(null)
     this.root.dataset.open = 'false'
     this.root.hidden = true
+    this.vitrine.stop()
+    this.syncNav()
     this.releaseLayer?.()
     this.releaseLayer = null
+    if (wasOpen) {
+      this.options.onOpenChange?.(false)
+    }
   }
 
   closeIf(id: number): void {
@@ -101,6 +149,7 @@ export class DetailDrawer {
     this.candles = detail.candles
     this.flowers = detail.flowers
     this.render()
+    this.vitrine.setContent(toPortrait(detail, this.candles, this.flowers))
   }
 
   applyCounts(id: number, candles: number, flowers: number): void {
@@ -124,11 +173,13 @@ export class DetailDrawer {
     if (this.detail) {
       this.detail = { ...this.detail, candles: this.candles, flowers: this.flowers }
     }
+    this.vitrine.setCounts(this.candles, this.flowers)
   }
 
   dispose(): void {
     this.releaseLayer?.()
     this.releaseLayer = null
+    this.vitrine.dispose()
     this.root.remove()
   }
 
@@ -143,14 +194,80 @@ export class DetailDrawer {
       this.candles = detail.candles
       this.flowers = detail.flowers
       this.render()
+      this.vitrine.setContent(toPortrait(detail, this.candles, this.flowers))
+      void this.refreshNeighbors(detail.floor ?? 1, token)
     } catch (error) {
       if (token !== this.token) {
         return
       }
-      const message = error instanceof Error ? error.message : '暂时打不开这份纪念'
+      const message = errorText(error, '暂时打不开这份纪念')
+      if (this.detail && this.detail.id !== id) {
+        this.currentId = this.detail.id
+        setSelectedMemorial(this.detail.id)
+        this.setStatus(message)
+        this.options.notify(message)
+        return
+      }
+      this.detail = null
+      this.tributes = []
+      this.neighbors = []
       this.title.textContent = '没有打开'
       this.body.replaceChildren(note(message))
+      this.vitrine.clearPortrait()
+      this.syncNav()
+      this.options.notify(message)
     }
+  }
+
+  private async refreshNeighbors(floor: number, token: number): Promise<void> {
+    try {
+      const wall = await fetchWall(floor)
+      if (token !== this.token) {
+        return
+      }
+      this.neighbors = [...wall.items].sort((a, b) => a.niche - b.niche || a.id - b.id)
+      this.syncNav()
+    } catch (error) {
+      if (token !== this.token) {
+        return
+      }
+      const message = errorText(error, '壁龛暂时没有加载，左右切换先停在这一只。')
+      this.options.notify(message)
+      this.syncNav()
+    }
+  }
+
+  private step(direction: -1 | 1): void {
+    const detail = this.detail
+    if (!detail) {
+      return
+    }
+    const index = this.neighbors.findIndex((item) => item.id === detail.id)
+    const next = index < 0 ? undefined : this.neighbors[index + direction]
+    if (!next) {
+      this.syncNav()
+      return
+    }
+    this.open(next.id)
+  }
+
+  private syncNav(): void {
+    const detail = this.detail
+    const index = detail ? this.neighbors.findIndex((item) => item.id === detail.id) : -1
+    const atStart = index <= 0
+    const atEnd = index < 0 || index >= this.neighbors.length - 1
+    this.prevButton.disabled = atStart
+    this.nextButton.disabled = atEnd
+    this.root.dataset.atStart = atStart ? 'true' : 'false'
+    this.root.dataset.atEnd = atEnd ? 'true' : 'false'
+  }
+
+  private syncZoom(): void {
+    const zoom = this.vitrine.zoomState()
+    this.zoomInButton.disabled = zoom.atNear
+    this.zoomOutButton.disabled = zoom.atFar
+    this.root.dataset.zoom = zoom.atNear ? 'near' : zoom.atFar ? 'far' : 'mid'
+    this.root.dataset.distance = zoom.distance.toFixed(2)
   }
 
   private render(): void {
@@ -159,35 +276,26 @@ export class DetailDrawer {
       return
     }
     this.title.textContent = detail.pet_name
-    this.body.replaceChildren(
-      this.figure(detail),
-      this.meta(detail),
-      ...(detail.message ? [quote(detail.message)] : []),
-      this.tributeSection(),
-    )
-  }
-
-  private figure(detail: MemorialDetail): HTMLElement {
-    const figure = el('figure', 'detail-drawer__figure')
-    const image = el('img', 'detail-drawer__photo')
-    const fallback = silhouetteDataUrl(detail.species)
-    if (detail.has_photo && detail.photo_url) {
-      image.src = detail.photo_url
-      image.alt = `${detail.pet_name}的照片`
-      image.addEventListener('error', () => {
-        image.src = fallback
-        image.alt = `${detail.pet_name}还没有照片，这是剪影`
-      })
-    } else {
-      image.src = fallback
-      image.alt = `${detail.pet_name}还没有照片，这是剪影`
+    this.root.dataset.pet = detail.pet_name
+    this.root.dataset.eternal = detail.eternal ? 'true' : 'false'
+    this.root.dataset.niche = String(detail.niche)
+    const nodes: HTMLElement[] = []
+    if (detail.eternal) {
+      const lamp = el('p', 'vitrine__eternal', '长明灯亮着')
+      lamp.id = 'eternal-state'
+      nodes.push(lamp)
     }
-    figure.append(image)
-    return figure
+    nodes.push(this.meta(detail))
+    if (detail.message) {
+      nodes.push(quote(detail.message))
+    }
+    nodes.push(this.tributeSection())
+    this.body.replaceChildren(...nodes)
+    this.syncNav()
   }
 
   private meta(detail: MemorialDetail): HTMLElement {
-    const meta = el('dl', 'detail-drawer__meta')
+    const meta = el('dl', 'vitrine__meta')
     appendRow(meta, '位置', `${detail.floor ?? 1} 楼 · 第 ${detail.niche + 1} 号壁龛`)
     if (detail.species) {
       appendRow(meta, '物种', detail.species)
@@ -311,23 +419,32 @@ export class DetailDrawer {
     if (!detail || this.busyAction) {
       return
     }
+    const memorialId = detail.id
     this.busyAction = true
     button.disabled = true
     button.textContent = pending
     this.setStatus(null)
     try {
-      const result = await postTribute(detail.id, { kind, visitor_id: getVisitorId() })
-      this.applyCounts(detail.id, result.candles, result.flowers)
+      const result = await postTribute(memorialId, { kind, visitor_id: getVisitorId() })
+      if (this.currentId !== memorialId) {
+        return
+      }
+      this.applyCounts(memorialId, result.candles, result.flowers)
       this.setStatus(success)
       this.options.notify(success)
     } catch (error) {
+      if (this.currentId !== memorialId) {
+        return
+      }
       const message = errorText(error, '这次没有送出，请再试一次。')
       this.setStatus(message)
       this.options.notify(message)
     } finally {
       this.busyAction = false
-      button.disabled = false
-      button.textContent = restore
+      if (this.currentId === memorialId) {
+        button.disabled = false
+        button.textContent = restore
+      }
     }
   }
 
@@ -358,6 +475,7 @@ export class DetailDrawer {
       return
     }
 
+    const memorialId = detail.id
     this.busyAction = true
     submit.disabled = true
     submit.textContent = '送出中…'
@@ -371,7 +489,10 @@ export class DetailDrawer {
       if (nickname !== '') {
         payload.author = nickname
       }
-      const result = await postTribute(detail.id, payload)
+      const result = await postTribute(memorialId, payload)
+      if (this.currentId !== memorialId) {
+        return
+      }
       this.tributes = [result.tribute, ...this.tributes.filter((item) => item.id !== result.tribute.id)]
       text.value = ''
       const list = this.body.querySelector('#tribute-list')
@@ -381,6 +502,9 @@ export class DetailDrawer {
       this.setStatus('留言已留下')
       this.options.notify('留言已留下')
     } catch (error) {
+      if (this.currentId !== memorialId) {
+        return
+      }
       const message = errorText(error, '留言没有送出，请再试一次。')
       if (error instanceof ApiError && error.fields.text) {
         textError.hidden = false
@@ -390,8 +514,10 @@ export class DetailDrawer {
       this.options.notify(message)
     } finally {
       this.busyAction = false
-      submit.disabled = false
-      submit.textContent = '留下这句话'
+      if (this.currentId === memorialId) {
+        submit.disabled = false
+        submit.textContent = '留下这句话'
+      }
     }
   }
 
@@ -410,12 +536,26 @@ export class DetailDrawer {
   }
 }
 
+function toPortrait(detail: MemorialDetail, candles: number, flowers: number) {
+  return {
+    petName: detail.pet_name,
+    species: detail.species,
+    born: detail.born,
+    passed: detail.passed,
+    message: detail.message,
+    photoUrl: detail.has_photo ? detail.photo_url : null,
+    candles,
+    flowers,
+    eternal: detail.eternal,
+  }
+}
+
 function note(text: string): HTMLParagraphElement {
-  return el('p', 'detail-drawer__note', text)
+  return el('p', 'vitrine__note', text)
 }
 
 function quote(text: string): HTMLQuoteElement {
-  const block = el('blockquote', 'detail-drawer__message', text)
+  const block = el('blockquote', 'vitrine__message', text)
   return block
 }
 

@@ -44,6 +44,9 @@ const hall = new HallScene(sceneRoot, {
 
 const drawer = new DetailDrawer(app, {
   notify,
+  onOpenChange: (open) => {
+    hall.setPaused(open)
+  },
   onEdit: (detail) => {
     openEditMemorial(app, {
       id: detail.id,
