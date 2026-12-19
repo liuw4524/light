@@ -88,7 +88,7 @@ body {
 
 .wall-status {
   position: absolute;
-  top: 58px;
+  top: 112px;
   left: 16px;
   z-index: 2;
   margin: 0;
@@ -209,6 +209,69 @@ body {
     grid-template-columns: 1fr;
     grid-template-rows: minmax(240px, 1fr) min(46vh, 420px);
   }
+}
+
+.sim-login {
+  position: absolute;
+  top: 58px;
+  left: 16px;
+  z-index: 4;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  max-width: min(640px, calc(100% - 200px));
+}
+
+.sim-login__kicker,
+.sim-login__status {
+  margin: 0;
+  padding: 8px 12px;
+  border-radius: 999px;
+  background: rgba(48, 36, 24, 0.9);
+  color: #f6e7c8;
+  font-size: 13px;
+  line-height: 1.3;
+}
+
+.sim-login__kicker {
+  letter-spacing: 0.04em;
+}
+
+.sim-login__status[data-state='in'] {
+  background: rgba(90, 58, 36, 0.94);
+  color: #fff8ef;
+}
+
+.sim-login__note {
+  margin: 14px 0 0;
+  color: #6d5344;
+  line-height: 1.6;
+}
+
+.sim-login__choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+.mini-entry {
+  position: absolute;
+  top: 16px;
+  left: 50%;
+  z-index: 4;
+  margin: 0;
+  padding: 8px 14px;
+  border-radius: 999px;
+  background: rgba(28, 36, 48, 0.9);
+  color: #f4f7fb;
+  font-size: 13px;
+  letter-spacing: 0.04em;
+  line-height: 1.3;
+  white-space: nowrap;
+  transform: translateX(-50%);
+  pointer-events: none;
 }
 
 .hall-actions {
@@ -449,6 +512,12 @@ body {
   font-size: 26px;
 }
 
+.key-card__owned {
+  margin: 0 0 12px;
+  color: #2f6b45;
+  line-height: 1.6;
+}
+
 .key-card__warn {
   margin: 0 0 14px;
   padding: 10px 12px;
@@ -487,6 +556,34 @@ body {
   flex-direction: column;
   gap: 12px;
   margin-top: 18px;
+}
+
+.my-list__source {
+  margin: 0;
+  color: #8d4d32;
+  font-size: 13px;
+  letter-spacing: 0.06em;
+}
+
+.claim-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border-radius: 14px;
+  background: rgba(255, 250, 244, 0.8);
+}
+
+.claim-box__title {
+  margin: 0;
+  font-size: 16px;
+}
+
+.claim-box__hint {
+  margin: 0;
+  color: #6d5848;
+  font-size: 13px;
+  line-height: 1.6;
 }
 
 .my-list__empty {

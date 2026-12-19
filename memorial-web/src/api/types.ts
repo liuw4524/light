@@ -66,3 +66,54 @@ export interface TributeResult {
   candles: number
   flowers: number
 }
+
+export interface AccountProfile {
+  id: number
+  identity: string
+  display_name: string
+}
+
+export interface AccountMemorial {
+  id: number
+  handle: string
+  pet_name: string
+  species: string
+  floor: number
+  niche: number
+}
+
+export interface SimIdentity {
+  identity: string
+  display_name: string
+}
+
+export interface SimIdentityListing {
+  notice: string
+  identities: SimIdentity[]
+}
+
+export interface MergeRejection {
+  id: number
+  message: string
+}
+
+export interface DeviceMemorialKey {
+  id: number
+  edit_key: string
+}
+
+export interface SimLoginResult {
+  token: string
+  account: AccountProfile
+  merge: {
+    attached: number[]
+    already: number[]
+    rejected: MergeRejection[]
+  }
+  memorials: AccountMemorial[]
+}
+
+export interface ClaimResult {
+  message: string
+  memorial: AccountMemorial
+}

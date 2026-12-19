@@ -8,6 +8,8 @@ export interface AddPetModalOptions {
   notify: (message: string) => void
   onCreated: (created: MemorialCreated) => Promise<void>
   onView: (id: number) => void
+  accountLabel?: () => string | null
+  onUnauthorized?: () => void
 }
 
 /**
@@ -215,6 +217,9 @@ export class AddPetModal {
       this.busy = false
       this.submitButton.disabled = false
       this.submitButton.textContent = '放上纪念墙'
+      if (error instanceof ApiError && error.status === 401) {
+        this.options.onUnauthorized?.()
+      }
       if (error instanceof ApiError) {
         this.applyErrors({
           ...mapApiFields(error.fields),
@@ -244,6 +249,13 @@ export class AddPetModal {
     const kicker = el('p', 'key-card__kicker', '纪念已放上墙')
     const title = el('h2', 'key-card__title', '请保存编辑密钥')
     title.id = 'edit-key-title'
+    const accountName = this.options.accountLabel?.() ?? null
+    const owned = accountName
+      ? el('p', 'key-card__owned', `已归入当前账号「${accountName}」。编辑密钥仍然有效。`)
+      : null
+    if (owned) {
+      owned.id = 'edit-key-account'
+    }
     const warn = el(
       'p',
       'key-card__warn',
@@ -265,7 +277,11 @@ export class AddPetModal {
     const stay = el('button', 'button button-quiet', '留在大厅')
     stay.type = 'button'
     actions.append(view, stay)
-    card.append(kicker, title, warn, secret, copied, actions)
+    card.append(kicker, title)
+    if (owned) {
+      card.append(owned)
+    }
+    card.append(warn, secret, copied, actions)
 
     panel?.append(card)
     if (panel instanceof HTMLElement) {

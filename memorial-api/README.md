@@ -16,6 +16,12 @@ GET  /api/memorials/{id}/photo
 GET  /api/wall?floor=1
 GET  /api/memorials/{id}/tributes
 POST /api/memorials/{id}/tributes   kind=candle|flower|message
+GET  /api/auth/sim                      验收身份：林澄 lincheng、周晚 zhouwan
+POST /api/auth/sim                      验收登录，并合并本设备纪念
+GET  /api/auth/me                       需要 Bearer
+POST /api/auth/logout                   需要 Bearer
+GET  /api/me/memorials                  当前账号的纪念
+POST /api/me/memorials/claim            body.edit_key，补合并
 ```
 
 创建纪念的响应里带一次明文 `edit_key`，库里只存哈希。照片默认写在 `public` 磁盘；生产把 `MEMORIAL_PHOTO_DISK` 改成 `s3` 或 `cos`。单层容量看 `FLOOR_CAPACITY`，默认 2068。当前层满了才插入下一层，查询墙列表不会预先建层。
@@ -24,4 +30,4 @@ POST /api/memorials/{id}/tributes   kind=candle|flower|message
 
 浏览器源 `http://localhost:5173` 和 `http://127.0.0.1:5173` 始终允许跨域。更多源写在 `.env` 的 `CORS_ALLOWED_ORIGINS`。
 
-点烛、献花和留言会写入 `tributes`，并累加纪念上的蜡烛数、鲜花数。同一访客短时间连续操作会返回「操作太快了，请稍后再试」，不会把计数再加一次。没填称呼时会生成简短的中文昵称。长明灯购买和微信登录还不在本里程碑。纪念、蜡烛、鲜花和留言都没有到期时间。
+点烛、献花和留言会写入 `tributes`，并累加纪念上的蜡烛数、鲜花数。同一访客短时间连续操作会返回「操作太快了，请稍后再试」，不会把计数再加一次。没填称呼时会生成简短的中文昵称。长明灯仍只走验收命令，不接真实微信支付。验收登录是 `POST /api/auth/sim`，只接受林澄（`lincheng`）和周晚（`zhouwan`），不是微信授权。真实微信路由本轮不注册。纪念、蜡烛、鲜花和留言都没有到期时间。登录、合并和退出也不会删掉它们。

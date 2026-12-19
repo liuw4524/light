@@ -60,6 +60,14 @@ class Memorial extends Model
     }
 
     /**
+     * @return BelongsTo<Account, $this>
+     */
+    public function account(): BelongsTo
+    {
+        return $this->belongsTo(Account::class);
+    }
+
+    /**
      * @return array<string, string>
      */
     protected function casts(): array
