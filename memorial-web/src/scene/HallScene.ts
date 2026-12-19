@@ -17,6 +17,7 @@ import {
 } from './courtyardProps.ts'
 import { createGlowMaterial, createGlowSprite, createRadialTexture } from './glowSprite.ts'
 import { HallShell } from './HallShell.ts'
+import { HearthShell } from './HearthShell.ts'
 import { NicheCandles } from './nicheCandles.ts'
 import { NicheWall } from './NicheWall.ts'
 import { buildNicheLayout, DEFAULT_FLOOR_CAPACITY, ringPoint, WINDOW_SEGMENTS, type HallLayout } from './nicheLayout.ts'
@@ -31,7 +32,7 @@ export interface HallSceneOptions {
 }
 
 /**
- * 1 楼夜间庭院：星空、飘雪、木屋和拍立得墙。
+ * 1 楼夜间庭院，2 楼室内温暖炉边。
  * 网络请求只经过 src/api。
  */
 export class HallScene {
@@ -40,12 +41,14 @@ export class HallScene {
   readonly renderer: THREE.WebGLRenderer
 
   private readonly container: HTMLElement
-  private readonly shell: HallShell
+  private readonly courtyardShell: HallShell
+  private hearthShell: HearthShell | null = null
   private readonly nicheWall: NicheWall
   private readonly avatar: AvatarController
   private readonly props = new THREE.Group()
   private readonly sky = new THREE.Group()
   private readonly snow: SnowField
+  private readonly nightLights = new THREE.Group()
   private readonly composer: EffectComposer
   private readonly bloom: UnrealBloomPass
   private readonly timer = new THREE.Timer()
@@ -59,7 +62,7 @@ export class HallScene {
   private readonly nicheCandles = new NicheCandles()
   private featuredId: number | null = null
   private layout: HallLayout
-  private readonly floor: number
+  private floor: number
   private animationId = 0
   private pointerId: number | null = null
   private readonly pointers = new Map<number, { x: number; y: number }>()
@@ -73,6 +76,9 @@ export class HallScene {
   private dragging = false
   private disposed = false
   private paused = false
+  private switching = false
+  private wallToken = 0
+  private courtyardMounted = false
 
   constructor(container: HTMLElement, options: HallSceneOptions = {}) {
     this.container = container
@@ -98,6 +104,8 @@ export class HallScene {
     container.appendChild(this.renderer.domElement)
 
     this.layout = buildNicheLayout(DEFAULT_FLOOR_CAPACITY)
+    this.nightLights.name = 'night-lights'
+    this.scene.add(this.nightLights)
     this.addNightLights()
     this.addSky()
     this.snow = new SnowField()
@@ -107,8 +115,8 @@ export class HallScene {
     this.bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.16, 0.42, 0.94)
     this.composer.addPass(this.bloom)
     this.composer.addPass(new OutputPass())
-    this.shell = new HallShell(this.layout)
-    this.scene.add(this.shell.object)
+    this.courtyardShell = new HallShell(this.layout)
+    this.scene.add(this.courtyardShell.object)
 
     this.nicheWall = new NicheWall()
     this.scene.add(this.nicheWall.root)
@@ -123,6 +131,7 @@ export class HallScene {
 
     this.props.name = 'courtyard-props'
     this.scene.add(this.props)
+    this.courtyardMounted = true
     void mountCourtyardProps(this.props, this.layout)
 
     this.publish(this.layout)
@@ -141,12 +150,33 @@ export class HallScene {
     this.resizeObserver.observe(container)
     window.addEventListener('resize', this.handleResize)
     this.handleResize()
+    this.applyTheme(1)
     this.animate()
     void this.loadWall()
   }
 
+  currentFloor(): number {
+    return this.floor
+  }
+
   reload(): Promise<void> {
     return this.loadWall()
+  }
+
+  async switchFloor(floor: number): Promise<void> {
+    if (floor !== 1 && floor !== 2) {
+      return
+    }
+    if (floor === this.floor) {
+      await this.loadWall()
+      return
+    }
+    this.switching = true
+    this.floor = floor
+    this.applyTheme(floor)
+    this.restoreEntrance()
+    await this.loadWall()
+    this.switching = false
   }
 
   /** 展示柜打开时停住大厅，避免两套画面抢着画。返回后再继续走。 */
@@ -154,7 +184,7 @@ export class HallScene {
     this.paused = paused
   }
 
-  /** 从纪念详情回到大厅时，恢复这次调整后的默认进场。 */
+  /** 从纪念详情回到大厅时，恢复当前层的默认进场。 */
   restoreEntrance(): void {
     this.avatar.restoreEntrance()
     this.avatar.writeCamera(this.camera, 1)
@@ -178,7 +208,8 @@ export class HallScene {
     this.timer.disconnect()
     this.props.userData.disposed = true
     disposeCourtyardProps(this.props)
-    this.shell.dispose()
+    this.courtyardShell.dispose()
+    this.hearthShell?.dispose()
     this.nicheWall.dispose()
     this.nicheCandles.dispose()
     this.avatar.dispose()
@@ -189,35 +220,86 @@ export class HallScene {
     this.renderer.domElement.remove()
   }
 
+  private applyTheme(floor: number): void {
+    const hearth = floor === 2
+    this.courtyardShell.object.visible = !hearth
+    this.snow.object.visible = !hearth
+    this.nightLights.visible = !hearth
+    this.props.visible = !hearth
+    if (hearth) {
+      if (!this.hearthShell) {
+        this.hearthShell = new HearthShell(this.layout)
+        this.scene.add(this.hearthShell.object)
+      }
+      this.hearthShell.object.visible = true
+      this.scene.background = new THREE.Color(0x1a100c)
+      this.scene.fog = new THREE.Fog(0x2a1a12, 28, 78)
+      this.renderer.domElement.setAttribute('aria-label', '爪迹二楼温暖炉边')
+    } else {
+      if (this.hearthShell) {
+        this.hearthShell.object.visible = false
+      }
+      this.scene.background = new THREE.Color(0x140e32)
+      this.scene.fog = new THREE.Fog(0x1a1240, 42, 92)
+      this.renderer.domElement.setAttribute('aria-label', '爪迹一楼庭院')
+      if (!this.courtyardMounted) {
+        this.courtyardMounted = true
+        void mountCourtyardProps(this.props, this.layout)
+      }
+    }
+    this.applyBloom()
+  }
+
+  private applyBloom(): void {
+    const mobile = isMobileView()
+    if (this.floor === 2) {
+      this.bloom.strength = mobile ? 0.08 : 0.12
+      this.bloom.threshold = 0.9
+      this.nicheCandles.setGlowScale(mobile ? 0.2 : 0.24)
+      return
+    }
+    this.bloom.strength = mobile ? 0.08 : 0.13
+    this.bloom.threshold = 0.96
+    this.nicheCandles.setGlowScale(mobile ? 0.2 : 0.26)
+  }
+
   private publish(layout: HallLayout): void {
     this.container.dataset.anchorCount = String(layout.anchors.length)
     this.container.dataset.floorCapacity = String(layout.capacity)
+    this.container.dataset.floor = String(this.floor)
   }
 
   private async loadWall(): Promise<void> {
+    const token = ++this.wallToken
+    const floor = this.floor
     try {
-      const wall = await fetchWall(this.floor)
-      if (this.disposed) {
+      const wall = await fetchWall(floor)
+      if (this.disposed || token !== this.wallToken) {
         return
       }
       setCurrentFloor(wall.floor)
       if (wall.capacity !== this.layout.capacity) {
         this.layout = buildNicheLayout(wall.capacity)
-        this.shell.rebuild(this.layout)
+        this.courtyardShell.rebuild(this.layout)
+        this.hearthShell?.rebuild(this.layout)
         this.nicheWall.mount(this.layout)
         this.nicheCandles.setLayout(this.layout)
         this.avatar.setLayout(this.layout)
         this.publish(this.layout)
-        void mountCourtyardProps(this.props, this.layout)
+        if (this.floor === 1) {
+          this.courtyardMounted = true
+          void mountCourtyardProps(this.props, this.layout)
+        }
       }
       this.nicheWall.setItems(wall.items)
       this.nicheCandles.setItems(wall.items)
       const featured = latestMemorial(wall.items)
       this.featuredId = featured?.id ?? null
       setFeaturedMemorial(this.props, featured)
+      this.publish(this.layout)
       this.onWallStatus?.(null)
     } catch (error) {
-      if (this.disposed) {
+      if (this.disposed || token !== this.wallToken) {
         return
       }
       const message = error instanceof Error ? error.message : '壁龛暂时没有加载'
@@ -228,10 +310,10 @@ export class HallScene {
 
   private addNightLights(): void {
     const hemisphere = new THREE.HemisphereLight(0x8ea4e6, 0x241910, 0.46)
-    this.scene.add(hemisphere)
+    this.nightLights.add(hemisphere)
 
     const ambient = new THREE.AmbientLight(0x1c1840, 0.1)
-    this.scene.add(ambient)
+    this.nightLights.add(ambient)
 
     const moon = new THREE.DirectionalLight(0xc5d4ff, 0.36)
     moon.position.set(-12, 24, 14)
@@ -249,19 +331,19 @@ export class HallScene {
       shadowCamera.updateProjectionMatrix()
     }
     moon.target.position.set(0, 0.6, 0)
-    this.scene.add(moon)
-    this.scene.add(moon.target)
+    this.nightLights.add(moon)
+    this.nightLights.add(moon.target)
 
     for (const index of WINDOW_SEGMENTS) {
       const point = ringPoint(index, 9.4, 0)
       const light = new THREE.PointLight(0xffc48a, 2.4, 6.5, 2)
       light.position.set(point.x, 1.85, point.z)
-      this.scene.add(light)
+      this.nightLights.add(light)
     }
 
     const entry = new THREE.PointLight(0xffd7ae, 1.6, 8, 2)
     entry.position.set(0, 2.4, 11.2)
-    this.scene.add(entry)
+    this.nightLights.add(entry)
   }
 
   private addSky(): void {
@@ -322,12 +404,13 @@ export class HallScene {
     this.camera.aspect = safeWidth / safeHeight
     this.applyHallFov()
     this.camera.updateProjectionMatrix()
-    const pixelRatio = Math.min(window.devicePixelRatio || 1, 2)
+    const pixelRatio = Math.min(window.devicePixelRatio || 1, isMobileView() ? 1.5 : 2)
     this.renderer.setPixelRatio(pixelRatio)
     this.renderer.setSize(safeWidth, safeHeight)
     this.composer.setPixelRatio(pixelRatio)
     this.composer.setSize(safeWidth, safeHeight)
     this.bloom.resolution.set(safeWidth, safeHeight)
+    this.applyBloom()
   }
 
   private readonly onContextMenu = (event: Event): void => {
@@ -335,6 +418,9 @@ export class HallScene {
   }
 
   private readonly onPointerDown = (event: PointerEvent): void => {
+    if (this.switching) {
+      return
+    }
     if (event.button !== 0 && event.button !== 2) {
       return
     }
@@ -446,12 +532,13 @@ export class HallScene {
     this.pointer.x = ((event.clientX - rect.left) / rect.width) * 2 - 1
     this.pointer.y = -((event.clientY - rect.top) / rect.height) * 2 + 1
     this.raycaster.setFromCamera(this.pointer, this.camera)
-    const hits = this.raycaster.intersectObjects(
-      [this.nicheCandles.root, this.nicheWall.root, this.props, this.shell.object],
-      true,
-    )
+    const shell = this.floor === 2 && this.hearthShell ? this.hearthShell.object : this.courtyardShell.object
+    const pickRoots = this.floor === 2
+      ? [this.nicheCandles.root, this.nicheWall.root, shell]
+      : [this.nicheCandles.root, this.nicheWall.root, this.props, shell]
+    const hits = this.raycaster.intersectObjects(pickRoots, true)
     for (const hit of hits) {
-      const nicheCandle = this.nicheCandles.classify(hit.object)
+      const nicheCandle = this.nicheCandles.classify(hit.object, hit.instanceId)
       if (nicheCandle) {
         this.nicheCandles.light(nicheCandle.niche)
         if (nicheCandle.memorialId !== null) {
@@ -485,7 +572,7 @@ export class HallScene {
         this.avatar.walkTo(hit.point)
         return
       }
-      if (hasKind(hit.object, 'scenery')) {
+      if (hasKind(hit.object, 'scenery') || hasKind(hit.object, 'inert')) {
         return
       }
     }
@@ -501,6 +588,7 @@ export class HallScene {
       __zhaoj: {
         anchorCount: () => scene.layout.anchors.length,
         capacity: () => scene.layout.capacity,
+        floor: () => scene.floor,
         pose: () => ({
           x: scene.avatar.object.position.x,
           y: scene.avatar.object.position.y,
@@ -623,8 +711,14 @@ export class HallScene {
     this.avatar.writeCamera(this.camera, dt)
     this.applyHallFov()
     const elapsed = this.timer.getElapsed()
-    this.snow.update(dt, elapsed, this.avatar.object.position.x, this.avatar.object.position.z)
+    if (this.floor === 1) {
+      this.snow.update(dt, elapsed, this.avatar.object.position.x, this.avatar.object.position.z)
+    } else {
+      this.hearthShell?.update(elapsed)
+    }
     this.nicheWall.update(elapsed)
+    this.nicheCandles.update(this.camera)
+    this.nicheCandles.faceGlow(this.camera)
     this.composer.render()
   }
 }
@@ -718,4 +812,8 @@ function hasKind(object: THREE.Object3D, kind: string): boolean {
     current = current.parent
   }
   return false
+}
+
+function isMobileView(): boolean {
+  return window.matchMedia('(max-width: 800px), (pointer: coarse)').matches
 }

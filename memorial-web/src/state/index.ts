@@ -1,5 +1,5 @@
 /**
- * 当前楼层和正在看的纪念。M2 只展示 1 楼，不预开空层。
+ * 当前楼层和正在看的纪念。打开纪念馆先进入 1 楼；2 楼存在后才能切过去。
  */
 export interface VisitorState {
   floor: number

@@ -1,9 +1,12 @@
 <?php
 
 use App\Http\Controllers\Api\AccountMemorialController;
+use App\Http\Controllers\Api\FloorController;
 use App\Http\Controllers\Api\HealthController;
 use App\Http\Controllers\Api\MemorialController;
 use App\Http\Controllers\Api\MemorialPhotoController;
+use App\Http\Controllers\Api\NowController;
+use App\Http\Controllers\Api\PresenceController;
 use App\Http\Controllers\Api\SimAuthController;
 use App\Http\Controllers\Api\TributeController;
 use App\Http\Controllers\Api\WallController;
@@ -21,6 +24,9 @@ Route::get('/memorials/{memorial}/photo', [MemorialPhotoController::class, 'show
     ->name('memorials.photo');
 
 Route::get('/wall', [WallController::class, 'index']);
+Route::get('/floors', [FloorController::class, 'index']);
+Route::get('/now', NowController::class);
+Route::post('/presence', [PresenceController::class, 'store']);
 
 Route::get('/memorials/{memorial}/tributes', [TributeController::class, 'index']);
 Route::post('/memorials/{memorial}/tributes', [TributeController::class, 'store']);
@@ -46,6 +52,13 @@ Route::post('/me/memorials/claim', [AccountMemorialController::class, 'claim'])-
  *   {纪念馆原点}/?from=miniprogram&sim=lincheng
  *   {纪念馆原点}/?from=miniprogram&sim=zhouwan
  * sim 只在 from=miniprogram 时由网页换成验收登录态。没有 sim 时仍是匿名访客，落在一楼大厅。
+ *
+ * 大厅人数和动态（无 socket）：
+ *   POST /api/presence  { visitor_id }  记下这位访客还在逛
+ *   GET  /api/now       { online, recent:[{author,pet_name,kind,at}] }
+ *   动态只列真实的点烛，没有记录时 recent 为空。
+ *
+ * 已存在的楼层：GET /api/floors。查询不会预建空的二楼。
  *
  * 扩展点（真实微信仍不在本轮）：
  * - POST /api/auth/wechat
