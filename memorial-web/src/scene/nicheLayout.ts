@@ -538,7 +538,7 @@ export function buildNicheLayout(capacity: number = DEFAULT_FLOOR_CAPACITY): Hal
     plaza,
     walls,
     houses,
-    spawn: new THREE.Vector3(1.15, 0, 5.75),
+    spawn: new THREE.Vector3(1.15, 0, 3.65),
   }
 }
 

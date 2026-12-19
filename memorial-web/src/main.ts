@@ -50,6 +50,9 @@ const drawer = new DetailDrawer(app, {
   notify,
   onOpenChange: (open) => {
     hall.setPaused(open)
+    if (!open) {
+      hall.restoreEntrance()
+    }
   },
   onEdit: (detail) => {
     openEditMemorial(app, {

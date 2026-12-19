@@ -11,8 +11,12 @@ import {
 const LOOK_PITCH_MIN = 0.16
 const LOOK_PITCH_MAX = 0.92
 const DISTANCE_MIN = 3.5
-const DISTANCE_MAX = 8.6
+const DEFAULT_LOOK_PITCH = 0.34
+const DEFAULT_DISTANCE = 7
+const DISTANCE_MAX = DEFAULT_DISTANCE
 const WALK_SPEED = 4.4
+const COURT_CAMERA_LIMIT = 10.38
+const COURT_VISITOR_LIMIT = 9.6
 
 const loader = new GLTFLoader()
 
@@ -27,8 +31,8 @@ export class AvatarController {
   private route: WalkPoint[] = []
   private routeIndex = 0
   private lookYaw = 0
-  private lookPitch = 0.3
-  private distance = 4.7
+  private lookPitch = DEFAULT_LOOK_PITCH
+  private distance = DEFAULT_DISTANCE
   private bob = 0
   private moving = false
   private readonly fallback: THREE.Group
@@ -123,6 +127,16 @@ export class AvatarController {
     this.distance = THREE.MathUtils.clamp(distance, DISTANCE_MIN, DISTANCE_MAX)
   }
 
+  /** 回到一楼默认进场：站回出生点，镜头停在后上方的默认距离。 */
+  restoreEntrance(): void {
+    this.halt()
+    this.object.position.set(this.layout.spawn.x, 0, this.layout.spawn.z)
+    this.object.rotation.y = 0
+    this.lookYaw = 0
+    this.lookPitch = DEFAULT_LOOK_PITCH
+    this.distance = DEFAULT_DISTANCE
+  }
+
   halt(): void {
     this.route = []
     this.routeIndex = 0
@@ -176,6 +190,7 @@ export class AvatarController {
     }
 
     this.keepCameraOutside(horizontal)
+    this.keepCameraInCourtyard()
 
     const inside = isInsideHouse(camera.position.x, camera.position.z, this.layout.houses)
     const blend = inside ? 1 : 1 - Math.exp(-12 * dt)
@@ -224,6 +239,20 @@ export class AvatarController {
     if (this.desiredCamera.y < 1.2) {
       this.desiredCamera.y = 1.2
     }
+  }
+
+  private keepCameraInCourtyard(): void {
+    const visitorRadius = Math.hypot(this.object.position.x, this.object.position.z)
+    if (visitorRadius > COURT_VISITOR_LIMIT) {
+      return
+    }
+    const cameraRadius = Math.hypot(this.desiredCamera.x, this.desiredCamera.z)
+    if (cameraRadius <= COURT_CAMERA_LIMIT) {
+      return
+    }
+    const scale = COURT_CAMERA_LIMIT / cameraRadius
+    this.desiredCamera.x *= scale
+    this.desiredCamera.z *= scale
   }
 
   get isMoving(): boolean {

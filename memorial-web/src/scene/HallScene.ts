@@ -83,7 +83,7 @@ export class HallScene {
     this.scene.background = new THREE.Color(0x140e32)
     this.scene.fog = new THREE.Fog(0x1a1240, 42, 92)
 
-    this.camera = new THREE.PerspectiveCamera(64, 1, 0.1, 180)
+    this.camera = new THREE.PerspectiveCamera(70, 1, 0.1, 180)
     this.renderer = new THREE.WebGLRenderer({ antialias: true })
     this.renderer.outputColorSpace = THREE.SRGBColorSpace
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping
@@ -149,6 +149,12 @@ export class HallScene {
   /** 展示柜打开时停住大厅，避免两套画面抢着画。返回后再继续走。 */
   setPaused(paused: boolean): void {
     this.paused = paused
+  }
+
+  /** 从纪念详情回到大厅时，恢复这次调整后的默认进场。 */
+  restoreEntrance(): void {
+    this.avatar.restoreEntrance()
+    this.avatar.writeCamera(this.camera, 1)
   }
 
   dispose(): void {
@@ -310,6 +316,7 @@ export class HallScene {
     const safeWidth = Math.max(width, 1)
     const safeHeight = Math.max(height, 1)
     this.camera.aspect = safeWidth / safeHeight
+    this.camera.fov = hallFov(this.camera.aspect)
     this.camera.updateProjectionMatrix()
     const pixelRatio = Math.min(window.devicePixelRatio || 1, 2)
     this.renderer.setPixelRatio(pixelRatio)
@@ -440,6 +447,12 @@ export class HallScene {
           cameraX: scene.camera.position.x,
           cameraY: scene.camera.position.y,
           cameraZ: scene.camera.position.z,
+          distance: Math.hypot(
+            scene.camera.position.x - scene.avatar.object.position.x,
+            scene.camera.position.y - scene.avatar.object.position.y,
+            scene.camera.position.z - scene.avatar.object.position.z,
+          ),
+          fov: scene.camera.fov,
         }),
         project: (x: number, y: number, z: number) => {
           const vector = new THREE.Vector3(x, y, z).project(scene.camera)
@@ -620,6 +633,16 @@ function createStarField(count: number, size: number, color: number): THREE.Poin
   stars.frustumCulled = false
   stars.raycast = () => {}
   return stars
+}
+
+function hallFov(aspect: number): number {
+  if (aspect < 0.72) {
+    return 82
+  }
+  if (aspect < 1) {
+    return 76
+  }
+  return 70
 }
 
 function hasKind(object: THREE.Object3D, kind: string): boolean {
