@@ -693,6 +693,149 @@ body {
   line-height: 1.6;
 }
 
+.hall-hud {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  pointer-events: none;
+}
+
+.hall-hud__status {
+  position: absolute;
+  left: 16px;
+  top: 108px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  max-width: min(240px, calc(100% - 32px));
+}
+
+.hall-hud__floor,
+.hall-hud__online,
+.hall-hud__activity {
+  margin: 0;
+  padding: 8px 12px;
+  border-radius: 14px;
+  background: rgba(20, 16, 28, 0.78);
+  color: #f6f1e8;
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.hall-hud__floor {
+  letter-spacing: 0.06em;
+}
+
+.hall-hud__floors {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  pointer-events: auto;
+}
+
+.hall-hud__activity {
+  position: absolute;
+  left: 50%;
+  bottom: 64px;
+  width: min(420px, calc(100% - 32px));
+  transform: translateX(-50%);
+}
+
+.hall-hud__activity-title {
+  margin: 0 0 6px;
+  color: #f0d2a8;
+  letter-spacing: 0.08em;
+}
+
+.hall-hud__activity-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.hall-hud__activity-item,
+.hall-hud__empty {
+  margin: 0;
+  color: #f6efe4;
+}
+
+.hall-hud__activity-item + .hall-hud__activity-item {
+  margin-top: 4px;
+}
+
+.elevator {
+  position: absolute;
+  inset: 0;
+  z-index: 10;
+  display: grid;
+  place-items: center;
+  background:
+    linear-gradient(180deg, rgba(28, 18, 12, 0.2), rgba(12, 8, 6, 0.72)),
+    repeating-linear-gradient(
+      90deg,
+      #4a2e1c 0 18px,
+      #3b2416 18px 36px
+    );
+  color: #f8ecd8;
+}
+
+.elevator__cabin {
+  min-width: min(280px, calc(100% - 48px));
+  padding: 28px 32px 32px;
+  border: 2px solid #c4a06a;
+  border-radius: 18px;
+  background: rgba(42, 26, 16, 0.92);
+  text-align: center;
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.35);
+}
+
+.elevator__kicker,
+.elevator__hint,
+.elevator__theme {
+  margin: 0;
+  letter-spacing: 0.12em;
+}
+
+.elevator__kicker {
+  color: #e2c08a;
+  font-size: 13px;
+}
+
+.elevator__hint {
+  margin-top: 10px;
+  color: #f0dcc0;
+  font-size: 14px;
+}
+
+.elevator__floor {
+  margin: 12px 0 8px;
+  font-size: 42px;
+  line-height: 1;
+}
+
+.elevator__theme {
+  color: #f3d7a4;
+  font-size: 16px;
+}
+
+@media (max-width: 800px) {
+  .hall-hud__status {
+    top: auto;
+    bottom: 148px;
+    max-width: min(220px, calc(100% - 32px));
+  }
+
+  .hall-hud__activity {
+    bottom: 64px;
+    width: min(320px, calc(100% - 24px));
+  }
+
+  .hall-hud__activity-item:nth-child(n + 3) {
+    display: none;
+  }
+}
+
 [hidden] {
   display: none !important;
 }

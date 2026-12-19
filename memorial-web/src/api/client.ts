@@ -1,8 +1,12 @@
 import type {
   AccountMemorial,
   AccountProfile,
+  CandleActivity,
   ClaimResult,
   DeviceMemorialKey,
+  FloorInfo,
+  FloorListing,
+  HallNow,
   MemorialCreated,
   MemorialDetail,
   MemorialInput,
@@ -27,8 +31,12 @@ export interface HealthStatus {
 export type {
   AccountMemorial,
   AccountProfile,
+  CandleActivity,
   ClaimResult,
   DeviceMemorialKey,
+  FloorInfo,
+  FloorListing,
+  HallNow,
   MemorialCreated,
   MemorialDetail,
   MemorialInput,
@@ -89,6 +97,39 @@ export async function checkHealth(): Promise<HealthStatus> {
   }
 
   return body
+}
+
+export async function fetchFloors(): Promise<FloorListing> {
+  const body = await requestJson('/api/floors', {
+    method: 'GET',
+  }, '楼层暂时没有加载')
+  const listing = parseFloorListing(body)
+  if (!listing) {
+    throw new ApiError('楼层列表返回了无法识别的内容', 200)
+  }
+  return listing
+}
+
+export async function fetchNow(): Promise<HallNow> {
+  const body = await requestJson('/api/now', {
+    method: 'GET',
+  }, '大厅动态暂时没有加载')
+  const now = parseHallNow(body)
+  if (!now) {
+    throw new ApiError('大厅动态返回了无法识别的内容', 200)
+  }
+  return now
+}
+
+export async function postPresence(visitorId: string): Promise<number> {
+  const body = await requestJson('/api/presence', {
+    method: 'POST',
+    body: JSON.stringify({ visitor_id: visitorId }),
+  }, '在线人数暂时没有更新')
+  if (!isRecord(body) || typeof body.online !== 'number' || body.online < 0) {
+    throw new ApiError('在线人数返回了无法识别的内容', 200)
+  }
+  return body.online
 }
 
 export async function fetchWall(floor: number): Promise<WallListing> {
@@ -342,6 +383,62 @@ async function errorMessage(response: Response, fallback: string): Promise<strin
   }
 
   return `${fallback}（${response.status}）`
+}
+
+function parseFloorListing(value: unknown): FloorListing | null {
+  if (!isRecord(value) || !Array.isArray(value.floors) || typeof value.capacity !== 'number' || value.capacity < 1) {
+    return null
+  }
+  const floors: FloorInfo[] = []
+  for (const entry of value.floors) {
+    if (!isRecord(entry) || typeof entry.number !== 'number' || typeof entry.theme !== 'string' || !hasHan(entry.theme)) {
+      return null
+    }
+    floors.push({
+      number: entry.number,
+      theme: entry.theme,
+    })
+  }
+  if (floors.length === 0) {
+    return null
+  }
+  return {
+    floors,
+    capacity: value.capacity,
+  }
+}
+
+function parseHallNow(value: unknown): HallNow | null {
+  if (!isRecord(value) || typeof value.online !== 'number' || value.online < 0 || !Array.isArray(value.recent)) {
+    return null
+  }
+  const recent: CandleActivity[] = []
+  for (const entry of value.recent) {
+    const item = parseCandleActivity(entry)
+    if (!item) {
+      return null
+    }
+    recent.push(item)
+  }
+  return {
+    online: value.online,
+    recent,
+  }
+}
+
+function parseCandleActivity(value: unknown): CandleActivity | null {
+  if (!isRecord(value) || typeof value.author !== 'string' || typeof value.pet_name !== 'string') {
+    return null
+  }
+  if (value.kind !== 'candle') {
+    return null
+  }
+  return {
+    author: value.author,
+    pet_name: value.pet_name,
+    kind: 'candle',
+    at: optionalString(value.at),
+  }
 }
 
 function parseWallListing(value: unknown): WallListing | null {

@@ -17,6 +17,28 @@ export interface WallListing {
   items: WallItem[]
 }
 
+export interface FloorInfo {
+  number: number
+  theme: string
+}
+
+export interface FloorListing {
+  floors: FloorInfo[]
+  capacity: number
+}
+
+export interface CandleActivity {
+  author: string
+  pet_name: string
+  kind: 'candle'
+  at: string | null
+}
+
+export interface HallNow {
+  online: number
+  recent: CandleActivity[]
+}
+
 export interface MemorialDetail {
   id: number
   floor: number | null

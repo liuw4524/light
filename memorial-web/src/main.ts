@@ -4,12 +4,14 @@ import type { MemorialCreated, MemorialDetail } from './api/types.ts'
 import { consumeSimParam, readMiniEntry } from './state/miniEntry.ts'
 import { forgetMemorial, patchMyMemorial, rememberMemorial } from './state/myMemorials.ts'
 import { clearSession, currentAccount } from './state/session.ts'
-import { getVisitorId } from './state/visitor.ts'
-import { postTribute } from './api/client.ts'
+import { getPresenceId, getVisitorId } from './state/visitor.ts'
+import { fetchFloors, fetchMemorial, fetchNow, postPresence, postTribute } from './api/client.ts'
 import { AddPetModal } from './ui/AddPetModal.ts'
 import { DetailDrawer } from './ui/DetailDrawer.ts'
 import { openEditMemorial } from './ui/EditMemorialDialog.ts'
+import { mountElevator } from './ui/elevatorOverlay.ts'
 import { mountHallActions } from './ui/hallActions.ts'
+import { mountHallHud } from './ui/hallHud.ts'
 import { mountHealthBadge } from './ui/healthBadge.ts'
 import { mountMiniEntryBanner } from './ui/miniEntryBanner.ts'
 import { MyMemorialsPanel } from './ui/MyMemorialsPanel.ts'
@@ -29,9 +31,11 @@ app.appendChild(sceneRoot)
 
 const notify = mountToaster(app)
 const setWallStatus = mountWallStatus(app)
+const elevator = mountElevator(app)
 
 let openMemorial = (_memorialId: number): void => {}
 let syncCandleCounts = (_memorialId: number, _candles: number, _flowers: number): void => {}
+let switchingFloor = false
 
 const hall = new HallScene(sceneRoot, {
   onOpenMemorial: (memorialId) => {
@@ -43,6 +47,12 @@ const hall = new HallScene(sceneRoot, {
   },
   onEmptyCandle: () => {
     notify('这个位置还没有纪念')
+  },
+})
+
+const hud = mountHallHud(app, {
+  onSwitch: (floor) => {
+    void goToFloor(floor)
   },
 })
 
@@ -101,18 +111,24 @@ const addPet = new AddPetModal(app, {
   },
   onCreated: async (created) => {
     rememberCreated(created)
-    await hall.reload()
+    await refreshFloors()
+    const floor = created.floor ?? 1
+    if (floor !== hall.currentFloor() && (floor === 1 || floor === 2)) {
+      await goToFloor(floor)
+    } else {
+      await hall.reload()
+    }
     mine.refresh()
   },
   onView: (id) => {
-    drawer.open(id)
+    void openMemorialSeeingFloor(id)
   },
 })
 
 const mine = new MyMemorialsPanel(app, {
   notify,
   onOpenDetail: (id) => {
-    drawer.open(id)
+    void openMemorialSeeingFloor(id)
   },
   onAdd: () => {
     addPet.open()
@@ -157,6 +173,15 @@ mountHallActions(app, {
 mountHealthBadge(app)
 mountWalkHint(app)
 
+void refreshFloors()
+void beatPresence()
+window.setInterval(() => {
+  void beatPresence()
+}, 12000)
+window.setInterval(() => {
+  void refreshNow()
+}, 8000)
+
 async function lightFromHall(memorialId: number): Promise<void> {
   try {
     const result = await postTribute(memorialId, {
@@ -165,9 +190,88 @@ async function lightFromHall(memorialId: number): Promise<void> {
     })
     syncCandleCounts(memorialId, result.candles, result.flowers)
     notify('已为它点亮一支蜡烛')
+    void refreshNow()
   } catch (error) {
     const message = error instanceof Error ? error.message : '这次没有点亮，请再试一次。'
     notify(message)
+  }
+}
+
+async function goToFloor(floor: number): Promise<void> {
+  if (switchingFloor || (floor !== 1 && floor !== 2) || floor === hall.currentFloor()) {
+    return
+  }
+  const listing = await refreshFloors()
+  if (!listing.some((entry) => entry.number === floor)) {
+    notify(floor === 2 ? '二楼还没有开放。' : '这一层暂时不能进入。')
+    return
+  }
+  switchingFloor = true
+  hud.setBusy(true)
+  hall.setPaused(true)
+  const theme = listing.find((entry) => entry.number === floor)?.theme ?? (floor === 2 ? '温暖炉边' : '夜间庭院')
+  const started = Date.now()
+  elevator.show(floor, theme)
+  try {
+    await hall.switchFloor(floor)
+    hud.setFloor(floor, theme)
+    const remain = 2800 - (Date.now() - started)
+    if (remain > 0) {
+      await wait(remain)
+    }
+  } finally {
+    elevator.hide()
+    hall.setPaused(false)
+    hud.setBusy(false)
+    switchingFloor = false
+  }
+}
+
+async function openMemorialSeeingFloor(id: number): Promise<void> {
+  try {
+    const detail = await fetchMemorial(id)
+    const floor = detail.floor ?? 1
+    if ((floor === 1 || floor === 2) && floor !== hall.currentFloor()) {
+      await goToFloor(floor)
+    }
+    drawer.open(id)
+  } catch (error) {
+    const message = error instanceof Error ? error.message : '暂时打不开这份纪念'
+    notify(message)
+  }
+}
+
+async function refreshFloors(): Promise<Array<{ number: number; theme: string }>> {
+  try {
+    const listing = await fetchFloors()
+    hud.setFloors(listing.floors)
+    const current = listing.floors.find((floor) => floor.number === hall.currentFloor())
+    hud.setFloor(hall.currentFloor(), current?.theme ?? (hall.currentFloor() === 2 ? '温暖炉边' : '夜间庭院'))
+    return listing.floors
+  } catch {
+    hud.setFloors([{ number: 1, theme: '夜间庭院' }])
+    hud.setFloor(1, '夜间庭院')
+    return [{ number: 1, theme: '夜间庭院' }]
+  }
+}
+
+async function beatPresence(): Promise<void> {
+  try {
+    const online = await postPresence(getPresenceId())
+    hud.setOnline(online)
+  } catch {
+    // 人数是近似值，这一次没写上也不打断逛馆。
+  }
+  await refreshNow()
+}
+
+async function refreshNow(): Promise<void> {
+  try {
+    const now = await fetchNow()
+    hud.setOnline(Math.max(now.online, 1))
+    hud.setActivity(now.recent)
+  } catch {
+    // 动态暂时读不到时保持上一屏，不编造记录。
   }
 }
 
@@ -189,6 +293,12 @@ function syncLocal(detail: MemorialDetail): void {
     species: detail.species ?? '',
     floor: detail.floor ?? 1,
     niche: detail.niche,
+  })
+}
+
+function wait(ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    window.setTimeout(resolve, ms)
   })
 }
 
