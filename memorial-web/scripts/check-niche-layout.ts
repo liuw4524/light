@@ -80,14 +80,16 @@ const south = clampWalkPoint({ x: 0, z: 13.4 }, layout)
 assert.ok(south.z > 12 && Math.abs(south.x) < 1.3, '入口走廊里可以站')
 const tree = clampWalkPoint({ x: 0.05, z: 0.05 }, layout)
 assert.ok(Math.hypot(tree.x, tree.z) >= layout.plaza.trunk - 0.02, '树座挡住行走')
-const court = clampWalkPoint({ x: 0, z: layout.spawn.z }, layout)
-assert.ok(Math.abs(court.x) < 0.2 && court.z > 5)
+const court = clampWalkPoint({ x: layout.spawn.x, z: layout.spawn.z }, layout)
+assert.ok(Math.hypot(court.x - layout.spawn.x, court.z - layout.spawn.z) < 0.05, '进场站位可以站住')
+assert.ok(layout.spawn.z > layout.plaza.trunk + 1.2, '进场站位要离开树座，镜头才能退到小人后方')
+assert.ok(Math.hypot(layout.spawn.x, layout.spawn.z) < 8.2, '进场站位要留在庭院里')
 
-const route = buildWalkRoute({ x: 0, z: layout.spawn.z }, { x: 14, z: 0 }, layout)
+const route = buildWalkRoute({ x: 0, z: 5.75 }, { x: 14, z: 0 }, layout)
 assert.ok(route.length >= 1)
 const arrived = route[route.length - 1]
 assert.ok(arrived && arrived.x > 12)
-let cursor = { x: 0, z: layout.spawn.z }
+let cursor = { x: 0, z: 5.75 }
 for (const point of route) {
   assert.equal(segmentHitsHouse(cursor, point, layout.houses), false, '路线不能穿墙或长椅')
   cursor = point

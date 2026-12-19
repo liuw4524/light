@@ -62,6 +62,9 @@ export class HallScene {
   private readonly floor: number
   private animationId = 0
   private pointerId: number | null = null
+  private readonly pointers = new Map<number, { x: number; y: number }>()
+  private pinchDistance: number | null = null
+  private pinching = false
   private downX = 0
   private downY = 0
   private lastX = 0
@@ -83,7 +86,7 @@ export class HallScene {
     this.scene.background = new THREE.Color(0x140e32)
     this.scene.fog = new THREE.Fog(0x1a1240, 42, 92)
 
-    this.camera = new THREE.PerspectiveCamera(64, 1, 0.1, 180)
+    this.camera = new THREE.PerspectiveCamera(70, 1, 0.1, 180)
     this.renderer = new THREE.WebGLRenderer({ antialias: true })
     this.renderer.outputColorSpace = THREE.SRGBColorSpace
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping
@@ -149,6 +152,13 @@ export class HallScene {
   /** 展示柜打开时停住大厅，避免两套画面抢着画。返回后再继续走。 */
   setPaused(paused: boolean): void {
     this.paused = paused
+  }
+
+  /** 从纪念详情回到大厅时，恢复这次调整后的默认进场。 */
+  restoreEntrance(): void {
+    this.avatar.restoreEntrance()
+    this.avatar.writeCamera(this.camera, 1)
+    this.applyHallFov()
   }
 
   dispose(): void {
@@ -310,6 +320,7 @@ export class HallScene {
     const safeWidth = Math.max(width, 1)
     const safeHeight = Math.max(height, 1)
     this.camera.aspect = safeWidth / safeHeight
+    this.applyHallFov()
     this.camera.updateProjectionMatrix()
     const pixelRatio = Math.min(window.devicePixelRatio || 1, 2)
     this.renderer.setPixelRatio(pixelRatio)
@@ -327,6 +338,14 @@ export class HallScene {
     if (event.button !== 0 && event.button !== 2) {
       return
     }
+    this.pointers.set(event.pointerId, { x: event.clientX, y: event.clientY })
+    if (this.pointers.size >= 2) {
+      this.pinching = true
+      this.pointerId = null
+      this.dragging = false
+      this.pinchDistance = this.currentPinchDistance()
+      return
+    }
     this.pointerId = event.pointerId
     this.downButton = event.button
     this.downX = event.clientX
@@ -337,6 +356,18 @@ export class HallScene {
   }
 
   private readonly onPointerMove = (event: PointerEvent): void => {
+    if (this.pointers.has(event.pointerId)) {
+      this.pointers.set(event.pointerId, { x: event.clientX, y: event.clientY })
+    }
+    if (this.pinching && this.pointers.size >= 2) {
+      const next = this.currentPinchDistance()
+      if (this.pinchDistance !== null && next !== null) {
+        this.avatar.applyZoom((this.pinchDistance - next) * 1.8)
+        this.applyHallFov()
+      }
+      this.pinchDistance = next
+      return
+    }
     if (this.pointerId === null || event.pointerId !== this.pointerId) {
       return
     }
@@ -353,6 +384,19 @@ export class HallScene {
   }
 
   private readonly onPointerUp = (event: PointerEvent): void => {
+    const wasPinching = this.pinching
+    this.pointers.delete(event.pointerId)
+    if (this.pointers.size < 2) {
+      this.pinchDistance = null
+    }
+    if (wasPinching) {
+      if (this.pointers.size === 0) {
+        this.pinching = false
+      }
+      this.pointerId = null
+      this.dragging = false
+      return
+    }
     if (this.pointerId === null || event.pointerId !== this.pointerId) {
       return
     }
@@ -368,6 +412,30 @@ export class HallScene {
   private readonly onWheel = (event: WheelEvent): void => {
     event.preventDefault()
     this.avatar.applyZoom(event.deltaY)
+    this.applyHallFov()
+  }
+
+  private currentPinchDistance(): number | null {
+    if (this.pointers.size < 2) {
+      return null
+    }
+    const points = [...this.pointers.values()]
+    const first = points[0]
+    const second = points[1]
+    if (!first || !second) {
+      return null
+    }
+    return Math.hypot(first.x - second.x, first.y - second.y)
+  }
+
+  private applyHallFov(): void {
+    const next = hallFov(this.camera.aspect) + this.avatar.widenFov()
+    if (Math.abs(this.camera.fov - next) < 0.001) {
+      this.camera.updateProjectionMatrix()
+      return
+    }
+    this.camera.fov = next
+    this.camera.updateProjectionMatrix()
   }
 
   private pick(event: PointerEvent): void {
@@ -440,6 +508,13 @@ export class HallScene {
           cameraX: scene.camera.position.x,
           cameraY: scene.camera.position.y,
           cameraZ: scene.camera.position.z,
+          distance: Math.hypot(
+            scene.camera.position.x - scene.avatar.object.position.x,
+            scene.camera.position.y - scene.avatar.object.position.y,
+            scene.camera.position.z - scene.avatar.object.position.z,
+          ),
+          fov: scene.camera.fov,
+          zoomDistance: scene.avatar.widenFov(),
         }),
         project: (x: number, y: number, z: number) => {
           const vector = new THREE.Vector3(x, y, z).project(scene.camera)
@@ -514,6 +589,7 @@ export class HallScene {
         },
         zoom: (delta: number) => {
           scene.avatar.applyZoom(delta)
+          scene.applyHallFov()
         },
         frame: (yaw: number, pitch: number, distance: number) => {
           scene.avatar.frame(yaw, pitch, distance)
@@ -545,6 +621,7 @@ export class HallScene {
     const dt = Math.min(this.timer.getDelta(), 0.05)
     this.avatar.update(dt)
     this.avatar.writeCamera(this.camera, dt)
+    this.applyHallFov()
     const elapsed = this.timer.getElapsed()
     this.snow.update(dt, elapsed, this.avatar.object.position.x, this.avatar.object.position.z)
     this.nicheWall.update(elapsed)
@@ -620,6 +697,16 @@ function createStarField(count: number, size: number, color: number): THREE.Poin
   stars.frustumCulled = false
   stars.raycast = () => {}
   return stars
+}
+
+function hallFov(aspect: number): number {
+  if (aspect < 0.72) {
+    return 82
+  }
+  if (aspect < 1) {
+    return 76
+  }
+  return 70
 }
 
 function hasKind(object: THREE.Object3D, kind: string): boolean {
